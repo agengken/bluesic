@@ -21,10 +21,42 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - run: cargo test --manifest-path engine/Cargo.toml --locked
       - run: bash build-rust.sh
-      - run: mkdir -p ~/.android && echo "${{ secrets.DEBUG_KEYSTORE }}" | base64 -d > ~/.android/debug.keystore
-      - name: Tampilkan SHA-1 untuk Google Cloud
-        run: keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA1
       - run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
+      - name: Sign Bluesic and verify the published APK
+        shell: bash
+        env:
+          BLUESIC_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          work="$(mktemp -d "$RUNNER_TEMP/bluesic.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          : "${BLUESIC_KEYSTORE:?Secret DEBUG_KEYSTORE belum diatur}"
+          printf '%s' "$BLUESIC_KEYSTORE" | base64 --decode > "$work/key.jks"
+          unset BLUESIC_KEYSTORE
+          keytool -exportcert -alias androiddebugkey -keystore "$work/key.jks" \
+            -storepass android -file "$work/cert.der"
+          pin=899d3028316daa9a0214262b1e449cb5feb8b225
+          if [[ "$(sha1sum "$work/cert.der" | cut -d' ' -f1)" != "$pin" ]]; then
+            echo "::error::Sertifikat DEBUG_KEYSTORE berbeda dari kunci Bluesic yang terdaftar."
+            exit 1
+          fi
+          expected="$(sha256sum "$work/cert.der" | cut -d' ' -f1)"
+          "$tools/apksigner" sign --ks "$work/key.jks" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$work/signed.apk" "$apk"
+          mv "$work/signed.apk" "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$work/verify.txt"
+          actual="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' "$work/verify.txt")"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Sertifikat APK hasil build tidak cocok. Rilis dihentikan."
+            exit 1
+          fi
+          "$tools/aapt" dump badging "$apk" > "$work/badging.txt"
+          grep -F "package: name='id.bluesic.dev' versionCode='$((GITHUB_RUN_NUMBER + 100))'" "$work/badging.txt"
+          echo "Sertifikat APK Bluesic SHA-256: $actual" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: Bluesic-dev
