@@ -4,6 +4,7 @@ mod cutout;
 mod discovery;
 mod home;
 mod lyric;
+mod listening;
 mod mixer;
 mod online;
 mod playlist;
@@ -50,17 +51,11 @@ impl Track {
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
-struct Collection {
-    favorites: Vec<String>,
-    lists: BTreeMap<String, Vec<String>>,
-    playlist_ids: BTreeMap<String, String>,
-}
-
-#[derive(Default, Deserialize, Serialize)]
-#[serde(default)]
 struct Store {
+    listening: listening::Listening,
     account: String,
-    other_collections: HashMap<String, Collection>,
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    other_collections: HashMap<String, Store>,
     favorites: Vec<String>,
     lists: BTreeMap<String, Vec<String>>,
     playlist_ids: BTreeMap<String, String>,
@@ -114,6 +109,18 @@ fn speeds() -> [f64; 6] {
     [1., 0.75, 0.9, 1.1, 1.25, 1.5]
 }
 impl Engine {
+    fn reload_profile(&mut self) {
+        self.lines.clear();
+        self.net.clear();
+        self.sleep_until = 0;
+        self.tracks.retain(|_, t| t.local());
+        self.tracks.extend(self.saved.videos.clone());
+        self.queue = self.saved.upcoming.iter().filter(|id| self.tracks.contains_key(*id)).cloned().collect();
+        if self.tracks.contains_key(&self.saved.last) && !self.queue.contains(&self.saved.last) {
+            self.queue.insert(0, self.saved.last.clone());
+        }
+        self.cursor = self.queue.iter().position(|id| id == &self.saved.last).unwrap_or(0);
+    }
     fn current(&self) -> &str {
         self.queue
             .get(self.cursor)
@@ -182,6 +189,22 @@ impl Engine {
                     combined.push(i.clone());
                 }
             }
+        }
+        if matches!(src, "mood0" | "mood1" | "mood2" | "mood3") {
+            let hints = match src {
+                "mood0" => "acoustic|akustik|sunset|senja|jazz|folk|slow",
+                "mood1" => "piano|instrumental|lofi|lo-fi|focus|fokus",
+                "mood2" => "dance|rock|edm|energi|remix|workout|electro",
+                _ => "rain|hujan|ambient|chill|sleep|tidur",
+            };
+            return self.ids(&json!({"src":"everything"})).into_iter().filter(|id| {
+                let t = &self.tracks[id];
+                let metadata=format!("{} {} {}",t.title,t.artist,t.album).to_lowercase();
+                hints.split('|').any(|hint|metadata.contains(hint))
+            }).collect();
+        }
+        if matches!(src, "made" | "weekly" | "timeMix" | "repeatMix" | "capsule" | "flow") {
+            return self.mix(src, args["day"].as_i64().unwrap_or(0), num(args,"hour"));
         }
         if src == "daily" {
             return self.daily(args["day"].as_i64().unwrap_or(0));
@@ -311,22 +334,32 @@ impl Engine {
         let value = num(&a, "value");
         let day = a["day"].as_i64().unwrap_or_default();
         match op {
+            "elapsed" => {
+                self.log_listen(&a, false);
+                return json!({});
+            }
+            "wrapped" => return self.wrapped(value),
+            "timeline" => return self.timeline(num(&a, "offset")),
+            "extendFlow" => return self.extend_flow(day, num(&a,"hour")),
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
             "collection" => {
-                // Empty key is the device collection, including pre-upgrade data.
-                let s = &mut self.saved;
-                if id != s.account {
-                    let next = s.other_collections.remove(id).unwrap_or_default();
-                    let previous = Collection {
-                        favorites: std::mem::replace(&mut s.favorites, next.favorites),
-                        lists: std::mem::replace(&mut s.lists, next.lists),
-                        playlist_ids: std::mem::replace(&mut s.playlist_ids, next.playlist_ids),
-                    };
-                    let old = std::mem::replace(&mut s.account, id.to_owned());
-                    s.other_collections.insert(old, previous);
+                if id != self.saved.account {
+                    let mut profiles = std::mem::take(&mut self.saved.other_collections);
+                    let mut next = profiles.remove(id).unwrap_or_default();
+                    // Older versions kept online metadata in the shared store.
+                    for key in next.favorites.iter().chain(next.lists.values().flatten()) {
+                        if let Some(t) = self.saved.videos.get(key) {
+                            next.videos.entry(key.clone()).or_insert_with(|| t.clone());
+                        }
+                    }
+                    next.account = id.to_owned();
+                    let previous = std::mem::replace(&mut self.saved, next);
+                    profiles.insert(previous.account.clone(), previous);
+                    self.saved.other_collections = profiles;
+                    self.reload_profile();
                 }
-                return json!({"account":s.account});
+                return json!({"account":self.saved.account});
             }
             "bindPlaylist" => return self.bind_playlist(name, id, a["created"] == true),
             "syncImport" => self.sync_import(&a),
@@ -515,7 +548,7 @@ impl Engine {
             }
             "history" => {
                 if !name.is_empty() {
-                    push_first(&mut self.saved.history, name, 10)
+                    push_first(&mut self.saved.history, name, 60)
                 }
             }
             "clearHistory" => self.saved.history.clear(),
@@ -640,6 +673,7 @@ impl Engine {
                     self.remember(id);
                     push_first(&mut self.saved.recent, id, 60);
                     self.prune();
+                    self.log_listen(&a, true);
                     *self.saved.counts.entry(id.to_owned()).or_default() += 1;
                     *self.saved.days.entry(day).or_default() += 1;
                 }
@@ -734,7 +768,10 @@ impl Engine {
                     {
                         let l = &self.lines[i - 1];
                         let k = l.words.partition_point(|w| w.0 <= value as i64);
-                        json!({"index":i-1,"text":l.text, "from":if k>0 && k<=l.words.len(){l.words[k-1].1 as i64}else{-1}, "to":l.words.get(k).map(|w|w.1).unwrap_or(l.text.encode_utf16().count())})
+                        let begin = if k>0 {l.words[k-1].0} else {l.ms};
+                        let end = l.words.get(k).map(|w|w.0).or_else(||self.lines.get(i).map(|x|x.ms)).unwrap_or(begin+900);
+                        let fraction = ((value as i64 - begin) as f64 / (end-begin).max(1) as f64).clamp(0.,1.);
+                        json!({"index":i-1,"fraction":fraction,"text":l.text, "from":if k>0 && k<=l.words.len(){l.words[k-1].1 as i64}else{-1}, "to":l.words.get(k).map(|w|w.1).unwrap_or(l.text.encode_utf16().count())})
                     }
                 } else {
                     json!({"index":-1})

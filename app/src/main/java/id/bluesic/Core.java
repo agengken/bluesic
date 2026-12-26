@@ -14,6 +14,12 @@ final class Core {
   }
 
   private static SharedPreferences prefs;
+  private static Context app;
+  static String profile() { return YtAccount.prefs(app).getString("profile",""); }
+  static SharedPreferences settings(String key) {
+    String id=profile();
+    return app.getSharedPreferences(id.isEmpty()?key:key+"."+id,0);
+  }
   static volatile long collectionRevision;
 
   static native String scanQr(byte[] gray, int w, int h);
@@ -24,6 +30,7 @@ final class Core {
 
   static synchronized void init(Context ctx) {
     if (prefs != null) return;
+    app = ctx.getApplicationContext();
     prefs = ctx.getApplicationContext().getSharedPreferences("player", 0);
     run("init", "data", prefs.getString("state", "{}"));
     YtAccount.restore(ctx);
@@ -44,6 +51,12 @@ final class Core {
     JSONObject input = obj(args);
     try {
       input.put("op", op).put("day", (now + TimeZone.getDefault().getOffset(now)) / 86400000L);
+      if (op.equals("heard") || op.equals("elapsed") || op.equals("browse")
+          || op.equals("play") || op.equals("extendFlow")) {
+        java.util.Calendar date = java.util.Calendar.getInstance();
+        input.put("now", now).put("hour", date.get(java.util.Calendar.HOUR_OF_DAY))
+            .put("period", date.get(java.util.Calendar.YEAR)*100 + date.get(java.util.Calendar.MONTH)+1);
+      }
       String result = call(input.toString());
       return new JSONObject(result == null ? "{}" : result);
     } catch (JSONException ex) {
@@ -93,7 +106,8 @@ final class Core {
   }
 
   static String lyricsKey(String id) {
-    return "lyric:" + id;
+    String account=profile();
+    return "lyric:" + (account.isEmpty()?"":account+":") + id;
   }
 
   static boolean hasLyrics(String id) {

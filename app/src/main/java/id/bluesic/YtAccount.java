@@ -181,8 +181,21 @@ final class YtAccount {
       key = "email:" + email.toLowerCase(Locale.ROOT) + "/" + handle;
     else if (handle.startsWith("@") && handle.length() > 1) key = "handle:" + handle;
     else throw new IOException("Identitas belum tersedia");
+    String display=text(header.optJSONObject("accountName")).trim();
+    String photo="";
+    JSONObject pictures=header.optJSONObject("accountPhoto");
+    JSONArray thumbnails=pictures==null?null:pictures.optJSONArray("thumbnails");
+    if(thumbnails!=null && thumbnails.length()>0)
+      photo=thumbnails.getJSONObject(thumbnails.length()-1).optString("url");
     byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+    String profile=Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+    synchronized(Core.class) {
+      checkSession();
+      if(profile.equals(prefs(app).getString("profile",profile)))
+        prefs(app).edit().putString("display",display.isEmpty()?"Pendengar Bluesic":display)
+            .putString("photo",photo).apply();
+    }
+    return profile;
   }
 
   private static int sync(String cookie) throws Exception {

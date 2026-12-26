@@ -97,3 +97,10 @@ Status terbaru menggantikan catatan lama tentang lima fitur ini. Cara pakai dan 
 - Perubahan lokal memicu sinkron setelah 1,8 detik. Pemeriksaan tiap lima menit selama aplikasi aktif dan saat kembali setelah jeda. Pengiriman dibatalkan jika identitas yang dilaporkan berubah.
 - Transisi tab, halaman, menu, tombol, sampul, progres dan lirik mengikuti opsi Animasi dan efek kaca serta status animator Android.
 - 13 tes Rust, cargo check Android ARM64, AAPT2 dan kompilasi Java lulus. Simulasi dengan respons akun buatan menguji login, penggabungan perubahan, perbedaan akun dan jeda penjadwalan. Belum diuji dengan akun asli atau HP.
+
+## Update 11 — personalisasi
+
+- Tetap tanpa iklan, premium, Google Drive atau backend tambahan. Akun YouTube Music tetap dipakai untuk penambahan favorit dan playlist. Pengaturan, riwayat dan statistik dipisahkan per profil di HP.
+- engine/src/listening.rs memberi rekomendasi berdasarkan kebiasaan, BlueFlow, BlueCapsule, waktu dengar, riwayat bertanggal dan agregasi Wrapped. BlueMood mencocokkan metadata atau memakai pencarian online pilihan pengguna.
+- ListeningViews menangani visual gelombang dekoratif, kerangka hasil dan BlueSpace. PlaybackPolicy menangani kualitas dan BlueSleep. Pemutar mendukung pilihan desain, warna sampul, geser, ketuk ganda, getaran dan karaoke dengan penyesuaian waktu.
+- 18 tes Rust lulus, cargo check ARM64, AAPT2 dan kompilasi Java lulus. Tes JVM untuk kualitas, volume timer, terjemahan dan koneksi ruang lokal lulus. Login serta pemutaran nyata dan tampilan di HP belum diuji.

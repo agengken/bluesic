@@ -1,6 +1,6 @@
 # Bluesic 3.1
 
-**Sinkronisasi otomatis dan animasi** · Baca [panduan fitur dan pengujian](PANDUAN.md) sebelum memakai proyek.
+**Personalisasi, BlueFlow dan Bluesic Wrapped** · Baca [panduan fitur dan pengujian](PANDUAN.md) sebelum memakai proyek.
 
 Pemutar musik Android dengan mesin Rust dan antarmuka Android native. Cocok untuk Android 8.0 atau lebih baru, dengan prosesor ARM64, ARMv7, atau x86-64. Identitas aplikasi adalah `id.bluesic`. Versi ini menggunakan kunci yang sama dengan APK Bluesic 2.0 atau 3.0 yang dibagikan sebelumnya.
 
@@ -26,6 +26,10 @@ Pilih **Perbarui** atau **Instal** di pemasang Android. Jika perlu, izinkan pema
 - Jika Android menolak pembaruan karena tanda tangan berbeda, pertahankan aplikasi lama dan periksa asal paketnya. Menghapus aplikasi juga menghapus data privatnya.
 - Jika pemasang gagal membaca paket, buka APK dari pengelola file dan pastikan unduhan selesai. Hasil `sha256sum ~/storage/downloads/Bluesic-3.1.apk` bisa dibandingkan dengan `Bluesic.sha256` dalam proyek.
 - GitHub, komputer, akun, dan instalasi Rust tidak diperlukan untuk memasang APK ini.
+
+## Pembaruan personalisasi
+
+Beranda memuat mix personal dan BlueMood. Pengaturan menyediakan BlueFlow, kualitas audio, desain pemutar, gelombang dan getaran. Rekap memuat profil YouTube Music, waktu dengar, artis bulanan, kartu Wrapped dan lencana. Lihat [panduan](PANDUAN.md) untuk cara memakai BlueSpace, BlueSleep, dan pengaturan karaoke. Sinkronisasi lewat YouTube Music terbatas pada penambahan favorit dan playlist yang didukung. Data personalisasi tetap di HP.
 
 ## Mulai mendengarkan
 

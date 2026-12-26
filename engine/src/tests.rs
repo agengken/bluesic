@@ -144,3 +144,93 @@ fn account_collections_survive_logout_prune_and_relogin() {
         assert_eq!(reloaded.song(id)["title"], "Test");
     }
 }
+
+#[test]
+fn listening_time_history_and_artist_rollups() {
+    let mut e = lib();
+    for (id, date, ms) in [
+        ("content://a", 202601, 12000),
+        ("content://b", 202601, 16000),
+        ("content://c", 202602, 20000),
+        ("content://a", 202512, 6000),
+    ] {
+        e.dispatch(json!({"op":"play","id":id}));
+        e.dispatch(json!({"op":"heard","id":id,"period":date,"now":123,"hour":10,"day":23}));
+        e.dispatch(json!({"op":"elapsed","id":id,"period":date,"value":ms}));
+    }
+    let m = e.dispatch(json!({"op":"wrapped","value":202601}));
+    assert_eq!(m["ms"],28000);
+    assert_eq!(m["artists"][0],json!(["A",28000]));
+    assert_eq!(m["total"],54000);
+    let y = e.dispatch(json!({"op":"wrapped","value":2026}));
+    assert_eq!(y["starts"],3);
+    assert_eq!(y["ms"],48000);
+    assert_eq!(e.timeline(0)["total"],4);
+    assert_eq!(e.timeline(1)["items"][0]["id"],"content://c");
+    assert_eq!(e.timeline(0)["items"][0]["at"],123);
+}
+
+#[test]
+fn profile_switch_separates_history_settings_and_playback() {
+    let mut e = lib();
+    e.dispatch(json!({"op":"collection","id":"one"}));
+    e.dispatch(json!({"op":"play","id":"content://b"}));
+    e.dispatch(json!({"op":"heard","id":"content://b","period":202602,"day":10}));
+    e.dispatch(json!({"op":"elapsed","id":"content://b","period":202602,"value":10000}));
+    e.dispatch(json!({"op":"theme","value":3}));
+    e.dispatch(json!({"op":"history","name":"Test"}));
+    e.dispatch(json!({"op":"save"}));
+    e.dispatch(json!({"op":"collection","id":"two"}));
+    assert_eq!(e.wrapped(2026)["ms"],0);
+    assert_eq!(e.saved.theme,0);
+    assert!(e.saved.history.is_empty());
+    assert!(e.queue.is_empty());
+    e.dispatch(json!({"op":"collection","id":"one"}));
+    assert_eq!(e.current(),"content://b");
+    assert_eq!(e.saved.theme,3);
+    assert_eq!(e.saved.history,["Test"]);
+    assert_eq!(e.wrapped(2026)["ms"],10000);
+}
+
+#[test]
+fn flow_continues_only_at_queue_end_and_respects_repeat() {
+    let mut e=lib();
+    e.dispatch(json!({"op":"play","src":"artist","name":"A","id":"content://b"}));
+    assert_eq!(e.extend_flow(10,10)["added"],0);
+    e.shift("next");
+    e.saved.repeat=2;
+    assert_eq!(e.extend_flow(10,10)["added"],0);
+    e.saved.repeat=0;
+    assert_eq!(e.extend_flow(10,10)["added"],2);
+    assert_eq!(e.shift("end")["play"]["id"],"content://b");
+    assert_eq!(e.extend_flow(10,10)["added"],0);
+}
+
+#[test]
+fn mixes_follow_history_age_and_mood() {
+    let mut e=lib();
+    e.dispatch(json!({"op":"play","id":"content://a"}));
+    for _ in 0..3 {
+        e.dispatch(json!({"op":"heard","id":"content://a","day":100,"hour":8}));
+    }
+    assert_eq!(e.mix("repeatMix",100,8),["content://a"]);
+    assert!(e.mix("capsule",106,8).is_empty());
+    assert_eq!(e.mix("capsule",107,8),["content://a"]);
+    assert_ne!(e.mix("weekly",100,8)[0],"content://a");
+    assert_eq!(e.mix("weekly",100,8),e.mix("weekly",100,21));
+    assert_eq!(e.mix("timeMix",100,8)[0],"content://a");
+    e.tracks.get_mut("content://c").unwrap().album="Piano rain".into();
+    assert_eq!(e.ids(&json!({"src":"mood1"})),["content://c"]);
+    assert_eq!(e.ids(&json!({"src":"mood3"})),["content://c"]);
+    assert!(e.ids(&json!({"src":"mood0"})).is_empty());
+}
+
+#[test]
+fn karaoke_progress_uses_word_duration_and_utf16() {
+    let mut e=lib();
+    e.dispatch(json!({"op":"loadLrc","data":"[00:01]<00:01>🎧 <00:03>test"}));
+    let line=e.dispatch(json!({"op":"line","value":2000}));
+    assert_eq!(line["fraction"],0.5);
+    assert_eq!(line["to"],3);
+    assert_eq!(e.dispatch(json!({"op":"line","value":3000}))["from"],3);
+}

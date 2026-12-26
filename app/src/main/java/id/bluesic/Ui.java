@@ -199,10 +199,15 @@ abstract class Ui extends Activity {
     v.setClipToOutline(true);
   }
 
+  void feedback(View v) {
+    if (Core.settings("experience").getBoolean("haptic",true))
+      v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+  }
+
   void tap(View v, Runnable f) {
     v.setClickable(true);
     v.setFocusable(true);
-    v.setOnClickListener(a -> f.run());
+    v.setOnClickListener(a -> { if (a instanceof ImageView) feedback(a); f.run(); });
     v.setForeground(
         new RippleDrawable(ColorStateList.valueOf(0x36ffffff), null, shape(WHITE, 18, 0)));
   }
@@ -332,7 +337,13 @@ abstract class Ui extends Activity {
     ImageView v = art("mood" + Math.floorMod(id.hashCode(), 4) + ".webp", radius);
     Bitmap cached = MediaFiles.cache.get(id);
     if (cached != null) v.setImageBitmap(cached);
-    else if (!MediaFiles.noCover.contains(id)) {
+    else if (id.startsWith("ytm:") && !s.optString("cover").isEmpty()) {
+      String url = s.optString("cover");
+      YouTube.THUMBS.execute(() -> {
+        Bitmap image = YouTube.thumb(url);
+        if(image!=null)main.post(()->{ if(!isDestroyed())v.setImageBitmap(image); });
+      });
+    } else if (!MediaFiles.noCover.contains(id)) {
       Context app = getApplicationContext();
       MediaFiles.COVERS.execute(
           () -> {

@@ -6,6 +6,13 @@ import java.util.concurrent.*;
 
 public class FeatureTest {
   public static void main(String[] args) throws Exception {
+    if (PlaybackPolicy.sleepGain(0,1000)!=1f || PlaybackPolicy.sleepGain(60000,1000)!=1f
+        || PlaybackPolicy.sleepGain(60000,45000)!=.5f || PlaybackPolicy.sleepGain(60000,60001)!=0f)
+      throw new AssertionError("Sleep fade");
+    if (!PlaybackPolicy.prefer(80000,128000,true) || PlaybackPolicy.prefer(48,80,true)
+        || !PlaybackPolicy.prefer(160,80,false) || PlaybackPolicy.prefer(-1,128,true))
+      throw new AssertionError("Audio quality");
+    System.out.println("Sleep fade and quality selection OK");
     Map<String,String> result = LyricTranslation.translate(Arrays.asList("one", "two", "one"),
         s -> s.toUpperCase(Locale.ROOT));
     if (result.size() != 2 || !"TWO".equals(result.get("two"))) throw new AssertionError();

@@ -44,11 +44,33 @@ public final class PlayerService extends Service {
   long anchor;
   long lastSaved;
   int resumePosition;
+  private long listeningSince;
+  private boolean flowChecked, retried;
+  private float sleepGain = 1f;
+
+  private String playbackProfile = "";
+
+  void accountTime() {
+    long now = SystemClock.elapsedRealtime();
+    if (listeningSince > 0 && song != null && now > listeningSince && playbackProfile.equals(Core.profile()))
+      Core.change("elapsed", "id", Core.id(song), "value", now - listeningSince);
+    listeningSince = playing && !buffering ? now : 0;
+  }
+
+  private void extendFlow() {
+    if (listening.guest || !Core.settings("experience").getBoolean("flow",true)) return;
+    if (Core.run("nextUp").isNull("track")) Core.change("extendFlow");
+  }
+
+  int lyricOffset() {
+    return Core.settings("timing").getInt(Core.id(song),0);
+  }
+
 
   void checkpoint() {
-    if (!ready || song == null || audio == null) return;
+    if (!ready || song == null || audio == null || !playbackProfile.equals(Core.profile())) return;
     int now = position();
-    getSharedPreferences("progress", 0)
+    Core.settings("progress")
         .edit()
         .putString("for", Streams.key(Core.id(song)))
         .putInt("ms", length() - now > 3500 ? now : 0)
@@ -57,7 +79,7 @@ public final class PlayerService extends Service {
   }
 
   int savedPosition(String id) {
-    SharedPreferences prefs = getSharedPreferences("progress", 0);
+    SharedPreferences prefs = Core.settings("progress");
     return Streams.key(id).equals(prefs.getString("for", "")) ? prefs.getInt("ms", 0) : 0;
   }
 
@@ -79,8 +101,18 @@ public final class PlayerService extends Service {
       stopPlayer();
       return;
     }
+    if (song != null && !retried && !song.optBoolean("offline")
+        && (Streams.web(Core.id(song)) || song.has("stream"))) {
+      retried = true;
+      int resume = position();
+      boolean heard = counted;
+      startAt(song, 0);
+      counted = heard;
+      resumePosition = resume;
+      return;
+    }
     String message =
-        Streams.web(Core.id(song))
+        Streams.web(Core.id(song)) || Core.id(song).startsWith("ytm:")
             ? "Sumber audio tidak merespons. Coba lagu lain atau periksa koneksi."
             : "Tidak bisa membaca lagu. Periksa izin musik atau pindai ulang.";
     fail(message);
@@ -142,7 +174,8 @@ public final class PlayerService extends Service {
     if (!ready || audio == null) return;
     try {
       if (!pan && !blending) {
-        audio.setVolume(duck ? .22f : 1f, duck ? .22f : 1f);
+        float gain = sleepGain * (duck ? .22f : 1f);
+        audio.setVolume(gain, gain);
         return;
       }
       JSONObject mix =
@@ -158,9 +191,9 @@ public final class PlayerService extends Service {
               pan,
               "duck",
               duck);
-      audio.setVolume((float) mix.optDouble("l", 1), (float) mix.optDouble("r", 1));
+      audio.setVolume(sleepGain * (float) mix.optDouble("l", 1), sleepGain * (float) mix.optDouble("r", 1));
       if (blending && ahead != null)
-        ahead.setVolume((float) mix.optDouble("nl", 0), (float) mix.optDouble("nr", 0));
+        ahead.setVolume(sleepGain * (float) mix.optDouble("nl", 0), sleepGain * (float) mix.optDouble("nr", 0));
     } catch (RuntimeException ignored) {
     }
   }
@@ -194,6 +227,7 @@ public final class PlayerService extends Service {
               && (what == MediaPlayer.MEDIA_INFO_BUFFERING_START
                   || what == MediaPlayer.MEDIA_INFO_BUFFERING_END)) {
             buffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
+            accountTime();
             publish();
             signal();
           }
@@ -253,6 +287,8 @@ public final class PlayerService extends Service {
     try {
       if (!audio.isPlaying()) audio.start();
       playing = counted = true;
+      listeningSince = SystemClock.elapsedRealtime();
+      retried = false;
       applyTone();
       effects();
       applySpeed();
@@ -269,7 +305,7 @@ public final class PlayerService extends Service {
 
   void prefetch(JSONObject next) {
     String id = Core.id(next);
-    if (id.isEmpty() || id.startsWith("ytm:") || id.equals(attempted) || Core.video(next)) return;
+    if (id.isEmpty() || (id.startsWith("ytm:") && Streams.cached(this,next)==null) || id.equals(attempted) || Core.video(next)) return;
     attempted = prepareId = id;
     try {
       MediaPlayer p = new MediaPlayer();
@@ -300,10 +336,14 @@ public final class PlayerService extends Service {
     int nextDelay = pan ? 70 : 650;
     if (!playing || !ready || audio == null) return nextDelay;
     int duration = length(), pos = position(), remaining = duration - pos;
+    if (!flowChecked && remaining > 0 && remaining < 18000) {
+      flowChecked = true;
+      extendFlow();
+    }
     if (!listening.guest && fade >= 0
         && duration > 1000
         && remaining > 0
-        && remaining <= (int) (speed * (fade + 8500))) {
+        && remaining <= (int) (speed * (fade + 13000))) {
       if (ahead == null || !primed) {
         JSONObject pick = Core.run("nextUp").optJSONObject("track");
         if (pick != null && ahead == null) prefetch(pick);
@@ -335,7 +375,7 @@ public final class PlayerService extends Service {
         }
       }
     }
-    if (pan) volume(0, 0);
+    if (pan || sleepGain < 1f) volume(0, 0);
     return nextDelay;
   }
 
@@ -364,10 +404,15 @@ public final class PlayerService extends Service {
   final Runnable clock =
       new Runnable() {
         public void run() {
+          if ((playing || pending) && !playbackProfile.equals(Core.profile())) { stopPlayer(); return; }
+          if (listeningSince > 0 && SystemClock.elapsedRealtime() - listeningSince >= 30000) accountTime();
+          if (sleep > 0)
+            sleepGain = PlaybackPolicy.sleepGain(sleep,System.currentTimeMillis());
           if (sleep > 0 && System.currentTimeMillis() >= sleep) {
             Core.run("timer", "until", 0);
             sleep = 0;
             pause();
+            sleepGain = 1f;
             signal();
           }
           if (playing && SystemClock.elapsedRealtime() - lastSaved >= 12000) checkpoint();
@@ -484,6 +529,9 @@ public final class PlayerService extends Service {
   }
 
   void discard() {
+    accountTime();
+    listeningSince = 0;
+    flowChecked = false;
     handler.removeCallbacks(timeout);
     cancelNext();
     removeEffects();
@@ -537,6 +585,7 @@ public final class PlayerService extends Service {
   }
 
   void start(JSONObject s) {
+    retried = false;
     if (listening.guest) listening.leave();
     startAt(s, 0);
   }
@@ -552,6 +601,7 @@ public final class PlayerService extends Service {
     handler.removeCallbacks(shutdown);
     discard();
     song = s;
+    playbackProfile=Core.profile();
     anchor = when;
     art = null;
     lyric = "";
@@ -595,6 +645,7 @@ public final class PlayerService extends Service {
   private void autoLyrics(JSONObject s) {
     String id = Core.id(s);
     if (!id.startsWith("ytm:") || Core.hasLyrics(id)) return;
+    String profile=Core.profile();
     MediaFiles.NETWORK.execute(
         () -> {
           try {
@@ -612,7 +663,7 @@ public final class PlayerService extends Service {
                   || (seconds > 0 && Math.abs(v.optLong("duration") - seconds) > 5)) continue;
               handler.post(
                   () -> {
-                    if (Core.hasLyrics(id)) return;
+                    if (!profile.equals(Core.profile()) || Core.hasLyrics(id)) return;
                     Core.putLyrics(id, lrc);
                     if (id.equals(Core.id(song))) {
                       Core.loadLyrics(id);
@@ -647,7 +698,8 @@ public final class PlayerService extends Service {
   }
 
   JSONObject currentLine() {
-    return Core.run("line", "value", position());
+    int ms=position()-lyricOffset();
+    return ms<0?Core.obj("index",-1):Core.run("line","value",ms);
   }
 
   void seek(int pos) {
@@ -669,25 +721,40 @@ public final class PlayerService extends Service {
 
   private void resolveYt(JSONObject item, long when) {
     int token = ++ytToken;
+    discard();
+    song = item;
+    playbackProfile=Core.profile();
+    pending = true;
+    art = null;
+    signal();
     MediaFiles.NETWORK.execute(
         () -> {
           try {
-            JSONObject found = YouTube.resolve(item);
+            int quality = Core.settings("experience").getInt("quality",0);
+            android.net.ConnectivityManager network = getSystemService(android.net.ConnectivityManager.class);
+            boolean metered = network == null || network.isActiveNetworkMetered();
+            JSONObject found = YouTube.resolve(item, quality == 1 || (quality == 0 && metered));
             handler.post(
                 () -> {
-                  if (token == ytToken) startAt(found, when);
+                  if (token != ytToken || !playbackProfile.equals(Core.profile())) return;
+                  boolean shouldPlay = pending;
+                  int saved = resumePosition;
+                  startAt(found, when);
+                  pending = shouldPlay;
+                  resumePosition = saved;
                 });
           } catch (Throwable e) {
             handler.post(
-                () ->
-                    android.widget.Toast.makeText(this, "Gagal memutar: " + e.getMessage(), 1)
-                        .show());
+                () -> {
+                  if (token == ytToken) fail("Sumber belum tersedia. Coba lagi atau pilih lagu lain.");
+                });
           }
         });
   }
 
   void skip(String action) {
     if (listening.guest) listening.leave();
+    if ("end".equals(action) || "next".equals(action)) extendFlow();
     JSONObject result = Core.change(action);
     if (result.has("play")) {
       start(result.optJSONObject("play"));
@@ -754,8 +821,9 @@ public final class PlayerService extends Service {
     applySpeed();
     applyTone();
     effects();
-    volume(0, 0);
     sleep = s.optLong("sleep");
+    sleepGain = PlaybackPolicy.sleepGain(sleep,System.currentTimeMillis());
+    volume(0, 0);
     lockLyrics = s.optBoolean("lockLyrics");
     if (!lockLyrics) lyric = "";
     if (song != null && foreground) publish();
@@ -810,6 +878,7 @@ public final class PlayerService extends Service {
         Core.change("heard", "id", Core.id(song));
       }
       playing = true;
+      listeningSince = buffering ? 0 : SystemClock.elapsedRealtime();
       applySpeed();
       publish();
       tickClock();
@@ -825,6 +894,8 @@ public final class PlayerService extends Service {
   }
 
   void hold(boolean abandon) {
+    accountTime();
+    listeningSince = 0;
     checkpoint();
     cancelNext();
     resumeOnFocus = false;

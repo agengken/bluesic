@@ -71,13 +71,17 @@ final class YouTube {
   }
 
   /** Salinan lagu ditambah alamat audionya. */
-  static JSONObject resolve(JSONObject song) throws Exception {
+  static JSONObject resolve(JSONObject song) throws Exception { return resolve(song, false); }
+
+  static JSONObject resolve(JSONObject song, boolean saver) throws Exception {
     init();
     StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, song.getString("url"));
     AudioStream best = null;
     for (AudioStream a : info.getAudioStreams()) {
       if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
-      if (best == null || a.getAverageBitrate() > best.getAverageBitrate()) best = a;
+      int rate = a.getAverageBitrate();
+      int prior = best == null ? -1 : best.getAverageBitrate();
+      if (best == null || PlaybackPolicy.prefer(rate, prior, saver)) best = a;
     }
     if (best == null) throw new IOException("Tidak ada audio yang bisa diputar");
     return new JSONObject(song.toString()).put("stream", best.getContent());
