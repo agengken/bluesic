@@ -113,14 +113,44 @@ final class YouTube {
     }
   }
 
+  /** Antrean khusus sampul daftar: empat unduhan sekaligus. */
+  static final java.util.concurrent.ExecutorService THUMBS =
+      java.util.concurrent.Executors.newFixedThreadPool(4);
+
+  private static final android.util.LruCache<String, android.graphics.Bitmap> PICTURES =
+      new android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, android.graphics.Bitmap b) {
+          return b.getByteCount();
+        }
+      };
+
+  /** Sampul besar untuk pemutar. */
   static android.graphics.Bitmap picture(String url) {
-    // Sampul kecil (w60/w120) diminta ulang dalam ukuran besar agar tidak buram.
-    String sharp = url.replaceAll("=w\\d+-h\\d+", "=w544-h544");
-    try (InputStream in = new URL(sharp).openStream()) {
-      return android.graphics.BitmapFactory.decodeStream(in);
+    return load(url, 544);
+  }
+
+  /** Sampul kecil untuk daftar: jauh lebih ringan. */
+  static android.graphics.Bitmap thumb(String url) {
+    return load(url, 160);
+  }
+
+  private static android.graphics.Bitmap load(String url, int size) {
+    String sized = url.replaceAll("=w\\d+-h\\d+", "=w" + size + "-h" + size);
+    android.graphics.Bitmap b = PICTURES.get(sized);
+    if (b != null) return b;
+    try {
+      HttpURLConnection c = (HttpURLConnection) new URL(sized).openConnection();
+      c.setConnectTimeout(8000);
+      c.setReadTimeout(8000);
+      try (InputStream in = c.getInputStream()) {
+        b = android.graphics.BitmapFactory.decodeStream(in);
+      }
     } catch (Exception e) {
       return null;
     }
+    if (b != null) PICTURES.put(sized, b);
+    return b;
   }
 
   private static final class Http extends Downloader {

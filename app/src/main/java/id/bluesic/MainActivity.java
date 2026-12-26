@@ -715,9 +715,9 @@ public final class MainActivity extends Ui {
       ImageView art = new ImageView(this);
       art.setScaleType(ImageView.ScaleType.CENTER_CROP);
       add(line, art, 52, 52);
-      MediaFiles.COVERS.execute(
+      YouTube.THUMBS.execute(
           () -> {
-            android.graphics.Bitmap b = YouTube.picture(t.optString("cover"));
+            android.graphics.Bitmap b = YouTube.thumb(t.optString("cover"));
             main.post(() -> art.setImageBitmap(b));
           });
       gap(line, 12);
@@ -1392,9 +1392,9 @@ public final class MainActivity extends Ui {
       ImageView art = new ImageView(this);
       art.setScaleType(ImageView.ScaleType.CENTER_CROP);
       add(line, art, 52, 52);
-      MediaFiles.COVERS.execute(
+      YouTube.THUMBS.execute(
           () -> {
-            android.graphics.Bitmap b = YouTube.picture(t.optString("cover"));
+            android.graphics.Bitmap b = YouTube.thumb(t.optString("cover"));
             main.post(() -> art.setImageBitmap(b));
           });
       gap(line, 12);
