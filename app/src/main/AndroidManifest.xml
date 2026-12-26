@@ -48,7 +48,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
-        <activity android:name=".LoginActivity" android:exported="false"/>
         <service android:name=".PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <receiver android:name=".MusicWidget" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>

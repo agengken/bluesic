@@ -106,6 +106,7 @@ public final class MainActivity extends Ui {
     draw(false);
     if (!Core.state().optBoolean("scanned") || MediaFiles.allowed(this)) scan(false);
     if (bundle == null) receive(getIntent());
+    YtAccount.first(this, () -> draw(true));
   }
 
   protected void onResume() {
@@ -934,6 +935,10 @@ public final class MainActivity extends Ui {
 
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == YtAccount.REQUEST) {
+      if (data != null) YtAccount.result(this, data);
+      return;
+    }
     if (request == DriveBackup.REQUEST) {
       if (data != null) DriveBackup.result(this, data);
       return;
@@ -2671,8 +2676,8 @@ public final class MainActivity extends Ui {
     rowEntry(
         body,
         R.drawable.v_users,
-        "Akun YouTube Music",
-        YtAccount.prefs(this).contains("cookie") ? "Sudah masuk" : "Masuk untuk sinkron",
+        "Akun YouTube",
+        YtAccount.prefs(this).getBoolean("on", false) ? "Sinkron aktif" : "Masuk dengan akun Google",
         () -> YtAccount.menu(this, () -> draw(true)));
     rowEntry(
         body,

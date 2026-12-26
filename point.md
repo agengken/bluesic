@@ -50,3 +50,9 @@ Pengguna memilih fitur pertama (saran: build Bluesic apa adanya dulu, lalu tampi
 - Otomatis saat buka/tutup aplikasi setelah sinkron manual pertama.
 - Tidak perlu Google Cloud (itu hanya untuk Cadangan Drive, opsional).
 - Java belum dikompilasi; belum diuji dengan akun.
+
+## Update 6: login akun Google di HP
+- Ganti login WebView/cookie dengan AuthorizationClient + YouTube Data API v3 (menggantikan Update 5).
+- Diminta sekali saat buka pertama; sinkron otomatis saat buka/tutup. Hanya menambah.
+- Perlu Google Cloud: YouTube Data API v3, OAuth Android id.bluesic.dev + SHA-1, test user.
+- Kuota 10.000 unit/hari; tiap tambah 50 unit. Belum dikompilasi/diuji.

@@ -6,138 +6,141 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.widget.Toast;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.*;
 
 /**
- * Sinkron favorit dan playlist dengan akun YouTube Music (API tidak resmi, cara yang dipakai
- * Metrolist/Auralys, GPL-3.0). Hanya menambah, tidak pernah menghapus.
+ * Sinkron lagu disukai dan playlist lewat YouTube Data API v3, masuk dengan akun Google yang sudah
+ * ada di HP. Hanya menambah, tidak pernah menghapus.
  */
 final class YtAccount {
-  private static final String ORIGIN = "https://music.youtube.com";
+  static final int REQUEST = 9102;
+  private static final String API = "https://www.googleapis.com/youtube/v3/";
   private static final java.util.concurrent.ExecutorService IO =
       java.util.concurrent.Executors.newSingleThreadExecutor();
   private static long last;
+  private static Runnable pending;
 
   static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("ytm", 0);
   }
 
+  private static AuthorizationRequest request() {
+    return AuthorizationRequest.builder()
+        .setRequestedScopes(
+            Collections.singletonList(new Scope("https://www.googleapis.com/auth/youtube")))
+        .build();
+  }
+
+  /** Sekali saja saat aplikasi pertama dibuka. */
+  static void first(Activity a, Runnable refresh) {
+    if (prefs(a).getBoolean("asked", false)) return;
+    prefs(a).edit().putBoolean("asked", true).apply();
+    connect(a, refresh);
+  }
+
   static void menu(Activity a, Runnable refresh) {
-    if (!prefs(a).contains("cookie")) {
-      a.startActivity(new Intent(a, LoginActivity.class));
+    if (!prefs(a).getBoolean("on", false)) {
+      connect(a, refresh);
       return;
     }
     new AlertDialog.Builder(a)
-        .setTitle("Akun YouTube Music")
+        .setTitle("Akun YouTube")
         .setItems(
-            new String[] {"Sinkron sekarang (dua arah)", "Keluar"},
+            new String[] {"Sinkron sekarang", "Matikan sinkron"},
             (d, which) -> {
-              if (which == 0) {
-                prefs(a).edit().putBoolean("auto", true).apply();
-                start(a, refresh, true);
-              } else {
-                prefs(a).edit().clear().apply();
-                android.webkit.CookieManager.getInstance().removeAllCookies(null);
-              }
+              if (which == 0) connect(a, refresh);
+              else prefs(a).edit().putBoolean("on", false).apply();
             })
         .show();
   }
 
-  /** Otomatis saat aplikasi dibuka atau ditutup, setelah pernah sinkron sekali. */
-  static void auto(Activity a, Runnable refresh) {
-    if (!prefs(a).getBoolean("auto", false)) return;
-    if (System.currentTimeMillis() - last < 120000) return;
-    start(a, refresh, false);
+  private static void connect(Activity a, Runnable refresh) {
+    pending = refresh;
+    Identity.getAuthorizationClient(a)
+        .authorize(request())
+        .addOnSuccessListener(
+            a,
+            r -> {
+              if (!r.hasResolution()) {
+                accept(a, r, refresh);
+                return;
+              }
+              try {
+                a.startIntentSenderForResult(
+                    r.getPendingIntent().getIntentSender(), REQUEST, null, 0, 0, 0);
+              } catch (Exception e) {
+                say(a, "Login Google gagal: " + e.getMessage());
+              }
+            })
+        .addOnFailureListener(a, e -> say(a, "Login Google gagal: " + e.getMessage()));
   }
 
-  private static void start(Activity a, Runnable refresh, boolean loud) {
-    String cookie = prefs(a).getString("cookie", null);
-    if (cookie == null) return;
+  static void result(Activity a, Intent data) {
+    try {
+      accept(
+          a,
+          Identity.getAuthorizationClient(a).getAuthorizationResultFromIntent(data),
+          pending != null ? pending : () -> {});
+    } catch (ApiException e) {
+      say(a, "Login Google dibatalkan atau gagal (" + e.getStatusCode() + ")");
+    }
+  }
+
+  private static void accept(Activity a, AuthorizationResult r, Runnable refresh) {
+    if (r.getAccessToken() == null) {
+      say(a, "Google tidak memberi izin");
+      return;
+    }
+    prefs(a).edit().putBoolean("on", true).apply();
+    say(a, "Sinkron berjalan...");
+    start(a, r.getAccessToken(), refresh, true);
+  }
+
+  /** Otomatis saat aplikasi dibuka atau ditutup; tanpa jendela apa pun. */
+  static void auto(Activity a, Runnable refresh) {
+    if (!prefs(a).getBoolean("on", false)) return;
+    if (System.currentTimeMillis() - last < 120000) return;
+    Identity.getAuthorizationClient(a.getApplicationContext())
+        .authorize(request())
+        .addOnSuccessListener(
+            r -> {
+              if (!r.hasResolution() && r.getAccessToken() != null)
+                start(a, r.getAccessToken(), refresh, false);
+            });
+  }
+
+  private static void start(Activity a, String token, Runnable refresh, boolean loud) {
     last = System.currentTimeMillis();
-    Context c = a.getApplicationContext();
-    if (loud) Toast.makeText(c, "Sinkron berjalan...", Toast.LENGTH_SHORT).show();
     IO.execute(
         () -> {
           String message;
           try {
-            int failed = sync(cookie);
-            message = failed == 0 ? "Sinkron selesai" : "Sinkron selesai, " + failed + " gagal";
+            sync(token);
+            message = "Sinkron selesai";
           } catch (Exception e) {
             message = "Sinkron gagal: " + e.getMessage();
           }
           String text = message;
           a.runOnUiThread(
               () -> {
-                if (loud) Toast.makeText(c, text, Toast.LENGTH_LONG).show();
-                if (!a.isDestroyed()) refresh.run();
+                if (a.isDestroyed()) return;
+                if (loud) say(a, text);
+                refresh.run();
               });
         });
   }
 
-  private static int sync(String cookie) throws Exception {
-    int failed = 0;
-
-    // Favorit
-    JSONArray liked = songs(cookie, "VLLM");
-    Set<String> remote = ids(liked);
-    List<String> local = local("fav", "");
-    Core.change("syncImport", "name", "", "items", liked);
-    Collections.reverse(local); // yang terbaru disukai paling akhir
-    for (String id : local) {
-      if (remote.contains(id)) continue;
-      try {
-        post(cookie, "like/like", Core.obj("target", Core.obj("videoId", video(id))));
-      } catch (IOException e) {
-        failed++;
-      }
-    }
-
-    // Playlist, dicocokkan lewat nama
-    Map<String, String> playlists = playlists(cookie);
-    List<String> names = new ArrayList<>();
-    JSONArray lists = Core.state().optJSONArray("lists");
-    for (int i = 0; lists != null && i < lists.length(); i++)
-      names.add(lists.getJSONObject(i).getString("name"));
-
-    for (Map.Entry<String, String> p : playlists.entrySet()) {
-      String name = p.getKey();
-      try {
-        JSONArray rows = songs(cookie, "VL" + p.getValue());
-        Set<String> there = ids(rows);
-        List<String> here = names.contains(name) ? local("list", name) : new ArrayList<>();
-        Core.change("syncImport", "name", name, "items", rows);
-        for (String id : here) {
-          if (there.contains(id)) continue;
-          JSONObject action =
-              Core.obj("action", "ACTION_ADD_VIDEO", "addedVideoId", video(id));
-          post(
-              cookie,
-              "browse/edit_playlist",
-              Core.obj("playlistId", p.getValue(), "actions", new JSONArray().put(action)));
-        }
-      } catch (IOException e) {
-        failed++;
-      }
-    }
-
-    for (String name : names) {
-      if (playlists.containsKey(name)) continue;
-      JSONArray videos = new JSONArray();
-      for (String id : local("list", name)) videos.put(video(id));
-      if (videos.length() == 0) continue;
-      try {
-        post(cookie, "playlist/create", Core.obj("title", name, "videoIds", videos));
-      } catch (IOException e) {
-        failed++;
-      }
-    }
-    return failed;
+  private static void say(Activity a, String text) {
+    Toast.makeText(a, text, Toast.LENGTH_LONG).show();
   }
 
   /** Lagu YouTube di favorit atau playlist lokal. */
@@ -162,169 +165,131 @@ final class YtAccount {
     return m.find() ? m.group(1) : "";
   }
 
-  private static Set<String> ids(JSONArray rows) {
-    Set<String> out = new HashSet<>();
-    for (int i = 0; i < rows.length(); i++) out.add(rows.optJSONObject(i).optString("id"));
-    return out;
-  }
+  private static void sync(String token) throws Exception {
+    // Lagu disukai (hanya kategori Musik yang diambil)
+    JSONArray liked = new JSONArray();
+    Set<String> remote = new HashSet<>();
+    for (JSONObject v : all(token, "videos?part=snippet&myRating=like")) {
+      JSONObject info = v.getJSONObject("snippet");
+      String id = v.getString("id");
+      remote.add(id);
+      if (info.optString("categoryId").equals("10"))
+        liked.put(song(id, info, info.optString("channelTitle")));
+    }
+    List<String> local = local("fav", "");
+    Core.change("syncImport", "name", "", "items", liked);
+    Collections.reverse(local);
+    for (String id : local)
+      if (!remote.contains(video(id)))
+        http(token, "videos/rate?rating=like&id=" + video(id), null, true);
 
-  /** Nama playlist (maks. 50 huruf, batas Bluesic) ke ID playlist. */
-  private static Map<String, String> playlists(String cookie) throws Exception {
-    Map<String, String> out = new LinkedHashMap<>();
-    for (JSONObject page : pages(cookie, "FEmusic_liked_playlists"))
-      for (JSONObject item : find(page, "musicTwoRowItemRenderer")) {
-        List<JSONObject> target = find(item, "browseEndpoint");
-        if (target.isEmpty()) continue;
-        String id = target.get(0).optString("browseId");
-        if (!id.startsWith("VL") || id.equals("VLLM") || id.equals("VLSE")) continue;
-        String name = text(item.optJSONObject("title")).trim();
-        if (name.length() > 50) name = name.substring(0, 50).trim();
-        if (!name.isEmpty()) out.put(name, id.substring(2));
+    // Playlist, dicocokkan lewat nama
+    Map<String, String> playlists = new LinkedHashMap<>();
+    for (JSONObject p : all(token, "playlists?part=snippet&mine=true")) {
+      String name = p.getJSONObject("snippet").optString("title").trim();
+      if (name.length() > 50) name = name.substring(0, 50).trim();
+      if (!name.isEmpty()) playlists.put(name, p.getString("id"));
+    }
+    List<String> names = new ArrayList<>();
+    JSONArray lists = Core.state().optJSONArray("lists");
+    for (int i = 0; lists != null && i < lists.length(); i++)
+      names.add(lists.getJSONObject(i).getString("name"));
+
+    for (Map.Entry<String, String> p : playlists.entrySet()) {
+      JSONArray rows = new JSONArray();
+      Set<String> there = new HashSet<>();
+      for (JSONObject item : all(token, "playlistItems?part=snippet&playlistId=" + p.getValue())) {
+        JSONObject info = item.getJSONObject("snippet");
+        String id = info.getJSONObject("resourceId").optString("videoId");
+        there.add(id);
+        String artist = info.optString("videoOwnerChannelTitle"); // kosong = video hilang
+        if (!artist.isEmpty()) rows.put(song(id, info, artist));
       }
-    return out;
+      List<String> here = names.contains(p.getKey()) ? local("list", p.getKey()) : new ArrayList<>();
+      Core.change("syncImport", "name", p.getKey(), "items", rows);
+      for (String id : here) if (!there.contains(video(id))) add(token, p.getValue(), id);
+    }
+
+    for (String name : names) {
+      if (playlists.containsKey(name)) continue;
+      List<String> songs = local("list", name);
+      if (songs.isEmpty()) continue;
+      JSONObject made =
+          http(
+              token,
+              "playlists?part=snippet,status",
+              Core.obj(
+                  "snippet", Core.obj("title", name),
+                  "status", Core.obj("privacyStatus", "private")),
+              true);
+      for (String id : songs) add(token, made.getString("id"), id);
+    }
   }
 
-  private static JSONArray songs(String cookie, String browseId) throws Exception {
-    JSONArray rows = new JSONArray();
-    for (JSONObject page : pages(cookie, browseId))
-      for (JSONObject item : find(page, "musicResponsiveListItemRenderer")) {
-        JSONObject data = item.optJSONObject("playlistItemData");
-        JSONArray columns = item.optJSONArray("flexColumns");
-        if (data == null || columns == null) continue;
-        String url = "https://www.youtube.com/watch?v=" + data.optString("videoId");
-        List<String> texts = new ArrayList<>();
-        for (int i = 0; i < 2; i++) {
-          List<JSONObject> t =
-              i < columns.length() ? find(columns.get(i), "text") : new ArrayList<>();
-          texts.add(t.isEmpty() ? "" : text(t.get(0)));
-        }
-        long ms = 0;
-        for (JSONObject t : find(item.opt("fixedColumns"), "text")) {
-          String time = text(t);
-          if (!time.matches("(\\d+:)?\\d+:\\d\\d")) continue;
-          for (String part : time.split(":")) ms = ms * 60 + Long.parseLong(part);
-          ms *= 1000;
-        }
-        String cover = "";
-        for (JSONObject t : find(item.opt("thumbnail"), "thumbnail")) {
-          JSONArray all = t.optJSONArray("thumbnails");
-          if (all != null && all.length() > 0)
-            cover = all.getJSONObject(all.length() - 1).optString("url");
-        }
-        rows.put(
-            Core.obj(
-                "id", "ytm:" + url,
-                "title", texts.get(0),
-                "artist", texts.get(1).split(" • ")[0],
-                "ms", ms,
-                "cover", cover));
-      }
-    return rows;
+  private static void add(String token, String playlist, String id) throws Exception {
+    JSONObject resource = Core.obj("kind", "youtube#video", "videoId", video(id));
+    http(
+        token,
+        "playlistItems?part=snippet",
+        Core.obj("snippet", Core.obj("playlistId", playlist, "resourceId", resource)),
+        true);
   }
 
-  /** Halaman pertama beserta lanjutannya (maks. 50 halaman). */
-  private static List<JSONObject> pages(String cookie, String browseId) throws Exception {
+  private static String url(String video) {
+    return "ytm:https://www.youtube.com/watch?v=" + video;
+  }
+
+  private static JSONObject song(String video, JSONObject info, String artist) {
+    JSONObject pics = info.optJSONObject("thumbnails");
+    JSONObject pic = pics == null ? null : pics.optJSONObject("high");
+    return Core.obj(
+        "id", url(video),
+        "title", info.optString("title"),
+        "artist", artist.replace(" - Topic", ""),
+        "cover", pic == null ? "" : pic.optString("url"));
+  }
+
+  /** Semua halaman hasil (maks. 100 halaman isi 50). */
+  private static List<JSONObject> all(String token, String path) throws Exception {
     List<JSONObject> out = new ArrayList<>();
-    JSONObject body = Core.obj("browseId", browseId);
-    String query = "";
-    for (int i = 0; i < 50; i++) {
-      JSONObject page = post(cookie, "browse" + query, body);
-      out.add(page);
-      List<JSONObject> next = find(page, "continuationCommand");
-      List<JSONObject> old = find(page, "nextContinuationData");
-      if (!next.isEmpty()) {
-        body = Core.obj("continuation", next.get(0).getString("token"));
-        query = "";
-      } else if (!old.isEmpty()) {
-        String token = URLEncoder.encode(old.get(0).getString("continuation"), "UTF-8");
-        body = new JSONObject();
-        query = "?ctoken=" + token + "&continuation=" + token + "&type=next";
-      } else break;
+    String page = "";
+    for (int i = 0; i < 100; i++) {
+      JSONObject got = http(token, path + "&maxResults=50" + page, null, false);
+      JSONArray items = got.optJSONArray("items");
+      for (int n = 0; items != null && n < items.length(); n++) out.add(items.getJSONObject(n));
+      String next = got.optString("nextPageToken");
+      if (next.isEmpty()) break;
+      page = "&pageToken=" + next;
     }
     return out;
   }
 
-  /** Semua objek dengan nama kunci tertentu, di kedalaman mana pun, berurutan. */
-  private static List<JSONObject> find(Object node, String key) {
-    List<JSONObject> out = new ArrayList<>();
-    walk(node, key, out);
-    return out;
-  }
-
-  private static void walk(Object node, String key, List<JSONObject> out) {
-    if (node instanceof JSONObject) {
-      JSONObject o = (JSONObject) node;
-      for (Iterator<String> keys = o.keys(); keys.hasNext(); ) {
-        String k = keys.next();
-        Object child = o.opt(k);
-        if (k.equals(key) && child instanceof JSONObject) out.add((JSONObject) child);
-        else walk(child, key, out);
-      }
-    } else if (node instanceof JSONArray) {
-      JSONArray a = (JSONArray) node;
-      for (int i = 0; i < a.length(); i++) walk(a.opt(i), key, out);
-    }
-  }
-
-  private static String text(JSONObject t) {
-    StringBuilder s = new StringBuilder();
-    JSONArray runs = t == null ? null : t.optJSONArray("runs");
-    for (int i = 0; runs != null && i < runs.length(); i++)
-      s.append(runs.optJSONObject(i).optString("text"));
-    return s.toString();
-  }
-
-  private static JSONObject post(String cookie, String path, JSONObject body) throws Exception {
-    String sapisid = null;
-    for (String part : cookie.split(";\\s*"))
-      if (part.startsWith("SAPISID=")) sapisid = part.substring(8);
-    if (sapisid == null) throw new IOException("Sesi habis, keluar lalu masuk lagi");
-    long now = System.currentTimeMillis() / 1000;
-    StringBuilder hash = new StringBuilder();
-    for (byte b :
-        MessageDigest.getInstance("SHA-1")
-            .digest((now + " " + sapisid + " " + ORIGIN).getBytes(StandardCharsets.UTF_8)))
-      hash.append(String.format("%02x", b & 255));
-    SimpleDateFormat day = new SimpleDateFormat("yyyyMMdd", Locale.US);
-    day.setTimeZone(TimeZone.getTimeZone("UTC"));
-    body.put(
-        "context",
-        Core.obj(
-            "client",
-            Core.obj(
-                "clientName", "WEB_REMIX",
-                "clientVersion", "1." + day.format(new Date()) + ".01.00",
-                "hl", "id")));
-    HttpURLConnection c =
-        (HttpURLConnection)
-            new URL(
-                    ORIGIN
-                        + "/youtubei/v1/"
-                        + path
-                        + (path.contains("?") ? "&" : "?")
-                        + "prettyPrint=false")
-                .openConnection();
+  private static JSONObject http(String token, String path, JSONObject body, boolean post)
+      throws Exception {
+    HttpURLConnection c = (HttpURLConnection) new URL(API + path).openConnection();
     try {
-      c.setRequestMethod("POST");
-      c.setDoOutput(true);
       c.setConnectTimeout(20000);
       c.setReadTimeout(30000);
-      c.setRequestProperty("Content-Type", "application/json");
-      c.setRequestProperty("Cookie", cookie);
-      c.setRequestProperty("Origin", ORIGIN);
-      c.setRequestProperty("X-Goog-AuthUser", "0");
-      c.setRequestProperty("Authorization", "SAPISIDHASH " + now + "_" + hash);
-      try (OutputStream out = c.getOutputStream()) {
-        out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+      c.setRequestProperty("Authorization", "Bearer " + token);
+      if (post) {
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream out = c.getOutputStream()) {
+          if (body != null) out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
       }
       int code = c.getResponseCode();
-      if (code != 200) throw new IOException("YouTube HTTP " + code);
+      if (code / 100 != 2)
+        throw new IOException("YouTube HTTP " + code + (code == 403 ? " (kuota atau izin)" : ""));
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-      try (InputStream in = c.getInputStream()) {
-        byte[] buffer = new byte[8192];
-        for (int n; (n = in.read(buffer)) > 0; ) bytes.write(buffer, 0, n);
-      }
-      return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      if (code != 204)
+        try (InputStream in = c.getInputStream()) {
+          byte[] buffer = new byte[8192];
+          for (int n; (n = in.read(buffer)) > 0; ) bytes.write(buffer, 0, n);
+        }
+      String text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+      return text.isEmpty() ? new JSONObject() : new JSONObject(text);
     } finally {
       c.disconnect();
     }

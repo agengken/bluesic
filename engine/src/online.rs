@@ -16,6 +16,11 @@ pub(crate) fn decorate(v: &mut Value, t: &Track) {
     }
 }
 
+fn video(id: &str) -> &str {
+    id.split_once("v=")
+        .map_or(id, |(_, v)| v.split('&').next().unwrap_or(v))
+}
+
 impl Engine {
     /// Gabungkan lagu dari akun ke favorit (nama kosong) atau playlist. Hanya menambah.
     pub(crate) fn sync_import(&mut self, a: &Value) {
@@ -43,8 +48,9 @@ impl Engine {
         } else {
             self.saved.lists.entry(name).or_default()
         };
+        // Video yang sama bisa beralamat music.youtube.com atau www.youtube.com.
         for id in ids {
-            if !target.contains(&id) {
+            if !target.iter().any(|x| video(x) == video(&id)) {
                 target.push(id);
             }
         }
