@@ -6,6 +6,23 @@ import java.util.concurrent.*;
 
 public class FeatureTest {
   public static void main(String[] args) throws Exception {
+    if (PlaybackPolicy.scalePosition(116000,400000,10000) != 2900
+        || PlaybackPolicy.scalePosition(2900,10000,400000) != 116000
+        || PlaybackPolicy.scalePosition(9000,10000,7200000) != 6480000
+        || PlaybackPolicy.scalePosition(1,0,10000) != 0
+        || PlaybackPolicy.scalePosition(-1,400000,10000) != 0
+        || PlaybackPolicy.scalePosition(450000,400000,10000) != 10000)
+      throw new AssertionError("Seek scale");
+    for (int max : new int[]{1000,10000}) {
+      int prev = 0;
+      for (int tick = 0; tick <= max; tick++) {
+        int pos = PlaybackPolicy.scalePosition(tick, max, 400000);
+        if (pos < prev || PlaybackPolicy.scalePosition(pos,400000,max) != tick)
+          throw new AssertionError("Seek position drift");
+        prev = pos;
+      }
+    }
+    System.out.println("Wave and standard seek positions OK");
     if (PlaybackPolicy.sleepGain(0,1000)!=1f || PlaybackPolicy.sleepGain(60000,1000)!=1f
         || PlaybackPolicy.sleepGain(60000,45000)!=.5f || PlaybackPolicy.sleepGain(60000,60001)!=0f)
       throw new AssertionError("Sleep fade");

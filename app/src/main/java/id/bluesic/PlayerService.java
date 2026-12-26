@@ -217,6 +217,12 @@ public final class PlayerService extends Service {
             else skip("end");
           } else if (mp == ahead && blending) cancelNext();
         });
+    p.setOnSeekCompleteListener(mp -> {
+      if (mp == audio && pendingSeek >= 0) {
+        pendingSeek = -1;
+        signal();
+      }
+    });
     p.setOnBufferingUpdateListener(
         (mp, n) -> {
           if (mp == audio) buffered = n;
@@ -277,6 +283,7 @@ public final class PlayerService extends Service {
     chained = false;
     discard();
     song = next;
+    pendingSeek = -1;
     audio = kept;
     ready = true;
     art = null;
@@ -535,6 +542,7 @@ public final class PlayerService extends Service {
     handler.removeCallbacks(timeout);
     cancelNext();
     removeEffects();
+    pendingSeek = -1;
     counted = buffering = false;
     buffered = 0;
     anchor = 0;
@@ -652,15 +660,25 @@ public final class PlayerService extends Service {
             JSONObject query = new JSONObject(s.toString());
             query.put("artist", s.optString("artist").replace(" - Topic", ""));
             org.json.JSONArray found = MediaFiles.versions(query);
-            long seconds = s.optLong("ms") / 1000;
+            double seconds = s.optLong("ms") / 1000.0;
+            String best = null;
+            double bestScore = Double.MAX_VALUE;
             for (int i = 0; i < found.length(); i++) {
               JSONObject v = found.optJSONObject(i);
               if (v == null || v.isNull("syncedLyrics")) continue;
-              String lrc = v.optString("syncedLyrics");
-              // Durasi harus mirip, supaya lirik versi lain tidak meleset.
-              if (lrc.isEmpty()
-                  || lrc.length() > 160000
-                  || (seconds > 0 && Math.abs(v.optLong("duration") - seconds) > 5)) continue;
+              String candidate = v.optString("syncedLyrics");
+              double diff = seconds > 0 ? Math.abs(v.optDouble("duration", 0) - seconds) : 0;
+              if (candidate.trim().isEmpty() || candidate.length() > 160000 || diff > 5) continue;
+              double score = diff;
+              if (!v.optString("trackName").trim().equalsIgnoreCase(query.optString("title").trim())) score += 2;
+              if (!v.optString("artistName").trim().equalsIgnoreCase(query.optString("artist").trim())) score += 1;
+              if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+              }
+            }
+            if (best != null) {
+              String lrc = best;
               handler.post(
                   () -> {
                     if (!profile.equals(Core.profile()) || Core.hasLyrics(id)) return;
@@ -670,7 +688,6 @@ public final class PlayerService extends Service {
                       signal();
                     }
                   });
-              return;
             }
           } catch (Exception ignored) {
           }
@@ -699,14 +716,34 @@ public final class PlayerService extends Service {
 
   JSONObject currentLine() {
     int ms=position()-lyricOffset();
-    return ms<0?Core.obj("index",-1):Core.run("line","value",ms);
+    return ms<0?Core.obj("index",-1,"nextIn",-ms):Core.run("line","value",ms);
+  }
+
+  // Re-read the player clock after every cue and after seeks, stalls or speed changes.
+  int lyricDelay(JSONObject cue) {
+    if (!playing || buffering) return 150;
+    if (cue.isNull("nextIn")) return 120;
+    int wait = (int) Math.ceil(cue.optInt("nextIn") / Math.max(.25f, speed));
+    return Math.max(16, Math.min(120, wait));
+  }
+
+  private int pendingSeek = -1;
+  private long seekDeadline;
+
+  // Keep the thumb at release while MediaPlayer still reports the old position.
+  int displayPosition() {
+    if (pendingSeek >= 0 && SystemClock.elapsedRealtime() < seekDeadline) return pendingSeek;
+    return position();
   }
 
   void seek(int pos) {
     if (ready && audio != null) {
       cancelNext();
-      if (length() <= 1) return;
-      audio.seekTo(Math.min(Math.max(0, pos), length()), MediaPlayer.SEEK_CLOSEST);
+      int duration = length();
+      if (duration <= 1) return;
+      pendingSeek = Math.min(Math.max(0, pos), duration);
+      seekDeadline = SystemClock.elapsedRealtime() + 3000;
+      audio.seekTo(pendingSeek, MediaPlayer.SEEK_CLOSEST);
       publish();
       signal();
     }

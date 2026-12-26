@@ -4,6 +4,11 @@ package id.bluesic;
 final class PlaybackPolicy {
   private PlaybackPolicy() {}
 
+  static int scalePosition(int value, int range, int target) {
+    if (range <= 0 || target <= 0 || value <= 0) return 0;
+    return (int) ((long) Math.min(value, range) * target / range);
+  }
+
   static float sleepGain(long deadline, long now) {
     if (deadline <= 0) return 1f;
     return Math.max(0f, Math.min(1f, (deadline-now)/30000f));

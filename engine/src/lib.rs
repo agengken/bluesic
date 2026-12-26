@@ -763,19 +763,24 @@ impl Engine {
             }
             "lines" => return json!({"lines":self.lines}),
             "line" => {
-                let i = self.lines.partition_point(|x| x.ms <= value as i64);
-                return if i > 0 && self.lines[i - 1].ms >= 0 {
-                    {
-                        let l = &self.lines[i - 1];
-                        let k = l.words.partition_point(|w| w.0 <= value as i64);
-                        let begin = if k>0 {l.words[k-1].0} else {l.ms};
-                        let end = l.words.get(k).map(|w|w.0).or_else(||self.lines.get(i).map(|x|x.ms)).unwrap_or(begin+900);
-                        let fraction = ((value as i64 - begin) as f64 / (end-begin).max(1) as f64).clamp(0.,1.);
-                        json!({"index":i-1,"fraction":fraction,"text":l.text, "from":if k>0 && k<=l.words.len(){l.words[k-1].1 as i64}else{-1}, "to":l.words.get(k).map(|w|w.1).unwrap_or(l.text.encode_utf16().count())})
-                    }
-                } else {
-                    json!({"index":-1})
-                };
+                let ms = value as i64;
+                let i = self.lines.partition_point(|x| x.ms <= ms);
+                let next = self.lines.get(i).map(|l|l.ms);
+                if i == 0 || self.lines[i-1].ms < 0 || self.lines[i-1].stop.is_some_and(|t| ms >= t) {
+                    return json!({"index":-1,"nextIn":next.map(|t|t-ms)});
+                }
+                let l = &self.lines[i-1];
+                let k = l.words.partition_point(|w| w.0 <= ms);
+                let begin = if k>0 {l.words[k-1].0} else {l.ms};
+                let end = l.words.get(k).map(|w|w.0).or(l.stop).unwrap_or(begin+900);
+                let fraction = ((ms-begin) as f64 / (end-begin).max(1) as f64).clamp(0.,1.);
+                let shown = l.reveal.partition_point(|w| w.0 <= ms);
+                let visible = if shown == 0 {0} else {l.reveal[shown-1].1};
+                let change = l.reveal.get(shown).map(|w|w.0).into_iter().chain(l.stop).min();
+                return json!({"index":i-1,"fraction":fraction,"text":l.text,
+                    "visible":visible,"nextIn":change.map(|t|t-ms),
+                    "from":if k>0 {l.words[k-1].1 as i64}else{-1},
+                    "to":l.words.get(k).map(|w|w.1).unwrap_or(l.text.encode_utf16().count())});
             }
             _ => (),
         }

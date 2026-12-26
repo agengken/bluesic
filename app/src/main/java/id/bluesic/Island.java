@@ -5,7 +5,7 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
+import org.json.JSONObject;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -24,12 +24,16 @@ final class Island {
           if (view == null) return;
           boolean playing = owner.playing && owner.song != null;
           view.setVisibility(playing ? View.VISIBLE : View.GONE);
+          int delay = 250;
           if (playing) {
-            String line = owner.currentLine().optString("text");
-            String next = "♪  " + (line.isEmpty() ? owner.song.optString("title") : line);
+            JSONObject cue = owner.currentLine();
+            delay = owner.lyricDelay(cue);
+            String line = cue.optString("text");
+            int end = Math.min(line.length(), Math.max(0, cue.optInt("visible")));
+            String next = "♪  " + (line.isEmpty() ? owner.song.optString("title") : line.substring(0, end));
             if (!next.contentEquals(view.getText())) view.setText(next);
           }
-          main.postDelayed(this, 350);
+          main.postDelayed(this, delay);
         }
       };
 
@@ -43,13 +47,14 @@ final class Island {
     TextView pill = new TextView(service);
     pill.setTextColor(0xffffffff);
     pill.setTextSize(13);
-    pill.setMaxLines(1);
-    pill.setEllipsize(TextUtils.TruncateAt.END);
-    pill.setMaxWidth((int) (260 * d));
+    pill.setGravity(Gravity.CENTER);
+    pill.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+    pill.setMaxWidth(Math.min((int) (380 * d),
+        service.getResources().getDisplayMetrics().widthPixels - (int) (28 * d)));
     pill.setPadding((int) (16 * d), (int) (7 * d), (int) (16 * d), (int) (7 * d));
     GradientDrawable bg = new GradientDrawable();
     bg.setColor(0xee000000);
-    bg.setCornerRadius(40 * d);
+    bg.setCornerRadius(19 * d);
     pill.setBackground(bg);
     pill.setOnClickListener(
         v ->

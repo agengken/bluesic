@@ -234,3 +234,41 @@ fn karaoke_progress_uses_word_duration_and_utf16() {
     assert_eq!(line["to"],3);
     assert_eq!(e.dispatch(json!({"op":"line","value":3000}))["from"],3);
 }
+
+#[test]
+fn lyric_reveal_follows_word_onsets_and_seeks() {
+    let mut e = lib();
+    e.dispatch(json!({"op":"loadLrc","data":"[00:01]<00:01.20>Halo <00:01.80>pagi <00:02.40>ini\n[00:03]Baru"}));
+    for (ms, visible, next) in [
+        (1000, 0, 200), (1200, 4, 600), (1799, 4, 1), (1800, 9, 600),
+        (2400, 13, 600), (2999, 13, 1), (1350, 4, 450),
+    ] {
+        let cue = e.dispatch(json!({"op":"line","value":ms}));
+        assert_eq!(cue["visible"], visible);
+        assert_eq!(cue["nextIn"], next);
+    }
+    let new = e.dispatch(json!({"op":"line","value":3000}));
+    assert_eq!(new["text"], "Baru");
+    assert_eq!(new["visible"], 4);
+}
+
+#[test]
+fn estimated_words_stop_at_breaks_and_resume() {
+    let mut e = lib();
+    e.dispatch(json!({"op":"loadLrc","data":"[00:01]A BB CCC\n[00:02.20]\n[00:05]D E"}));
+    for (ms, end) in [(1000,1),(1399,1),(1400,4),(1800,8),(2199,8),(5000,1),(5420,3)] {
+        assert_eq!(e.dispatch(json!({"op":"line","value":ms}))["visible"], end);
+    }
+    let pause = e.dispatch(json!({"op":"line","value":2200}));
+    assert_eq!(pause["index"], -1);
+    assert_eq!(pause["nextIn"], 2800);
+}
+
+#[test]
+fn words_are_whole_utf16_even_with_syllables_and_repeats() {
+    let mut e = lib();
+    e.dispatch(json!({"op":"loadLrc","data":"[offset:+100]\n[00:01][00:05]<00:01>🎧<00:02> pa<00:02.30>gi"}));
+    for (ms, end) in [(1100,2),(2099,2),(2100,7),(2400,7),(5100,2),(6100,7)] {
+        assert_eq!(e.dispatch(json!({"op":"line","value":ms}))["visible"], end);
+    }
+}

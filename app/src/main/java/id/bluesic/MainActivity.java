@@ -157,7 +157,6 @@ public final class MainActivity extends Ui {
     active = false;
     YtAccount.pause(collectionUpdated);
     if (motion != null) motion.playing(false);
-    if(seek instanceof ListeningViews.Wave wave) wave.running=false;
     main.removeCallbacks(downloadPoll);
     main.removeCallbacks(refreshClock);
     super.onPause();
@@ -391,9 +390,9 @@ public final class MainActivity extends Ui {
 
   void progress() {
     if (service == null || song == null) return;
-    int t = service.song == null ? service.savedPosition(currentId) : service.position(),
+    int t = service.song == null ? service.savedPosition(currentId) : service.displayPosition(),
         duration = service.song == null ? song.optInt("ms") : service.length();
-    int part = duration > 0 ? (int) (1000L * t / duration) : 0;
+    int part = PlaybackPolicy.scalePosition(t, duration, 1000);
     if (motion != null) motion.playing(active && service.playing && !service.buffering);
     if (miniProgress != null)
       miniProgress.setProgress(part, canAnimate() && Math.abs(part - miniProgress.getProgress()) < 35);
@@ -415,10 +414,6 @@ public final class MainActivity extends Ui {
       movingArt.animate().scaleX(scale).scaleY(scale).setDuration(260)
           .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
-    if (seek instanceof ListeningViews.Wave wave) {
-      wave.running=active && canAnimate() && service.playing && !waiting;
-      wave.invalidate();
-    }
     if (ambience!=null && service.art!=null && service.art!=lastPalette && currentId.equals(Core.id(service.song))) {
       lastPalette=service.art;
       int color=ListeningViews.tint(lastPalette,accent);
@@ -428,7 +423,10 @@ public final class MainActivity extends Ui {
       if (seek!=null) {
         seek.setProgressTintList(ColorStateList.valueOf(color));
         seek.setThumbTintList(ColorStateList.valueOf(color));
-        if (seek instanceof ListeningViews.Wave wave) wave.color=color;
+        if (seek instanceof ListeningViews.Wave wave) {
+          wave.color = color;
+          wave.invalidate();
+        }
       }
       if (playKey!=null) playKey.setBackground(gradient(0xfff2f7ff,color,36));
     }
@@ -455,8 +453,10 @@ public final class MainActivity extends Ui {
     }
     if (seek != null && !sliding) {
       seek.setEnabled(duration > 1);
-      seek.setSecondaryProgress(Math.max(part, service.buffered * 10));
-      seek.setProgress(part, canAnimate() && Math.abs(part - seek.getProgress()) < 35);
+      int value = PlaybackPolicy.scalePosition(t, duration, seek.getMax());
+      if (!(seek instanceof ListeningViews.Wave))
+        seek.setSecondaryProgress(Math.max(value, service.buffered * 10));
+      if (value != seek.getProgress()) seek.setProgress(value, false);
       elapsed.setText(Core.time(t));
       total.setText(Core.time(duration));
     }
@@ -716,23 +716,30 @@ public final class MainActivity extends Ui {
   }
 
   private void adjustTiming() {
-    String id=currentId;
+    String id=service != null && service.song != null ? Core.id(service.song) : currentId;
     SharedPreferences timing=Core.settings("timing");
     LinearLayout l=sheet("Waktu lirik");
     TextView label=block(l,center(text("",19,accent,8)));
     int[] offset={timing.getInt(id,0)};
     Runnable update=()->{
+      if (service == null || !id.equals(Core.id(service.song))) { closeSheet(); return; }
       label.setText((offset[0]>0?"+":"")+offset[0]+" ms");
       timing.edit().putInt(id,offset[0]).apply();
       lastLine=-2;
       progress();
     };
     label.setText(offset[0]+" ms");
-    rowEntry(l,R.drawable.v_skip_back,"Lebih awal","−250 ms",()->{
-      offset[0]=Math.max(-15000,offset[0]-250); update.run();
+    rowEntry(l,R.drawable.v_skip_back,"Lebih awal","−100 ms",()->{
+      offset[0]=Math.max(-15000,offset[0]-100); update.run();
     });
-    rowEntry(l,R.drawable.v_skip_forward,"Lebih lambat","+250 ms",()->{
-      offset[0]=Math.min(15000,offset[0]+250); update.run();
+    rowEntry(l,R.drawable.v_skip_forward,"Lebih lambat","+100 ms",()->{
+      offset[0]=Math.min(15000,offset[0]+100); update.run();
+    });
+    rowEntry(l,R.drawable.v_skip_back,"Lebih awal 1 detik","",()->{
+      offset[0]=Math.max(-15000,offset[0]-1000); update.run();
+    });
+    rowEntry(l,R.drawable.v_skip_forward,"Lebih lambat 1 detik","",()->{
+      offset[0]=Math.min(15000,offset[0]+1000); update.run();
     });
     rowEntry(l,R.drawable.v_refresh_cw,"Atur ulang","Hanya untuk lagu ini",()->{offset[0]=0;update.run();});
   }
@@ -2451,43 +2458,64 @@ public final class MainActivity extends Ui {
     dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     LinearLayout page = col();
     page.setGravity(Gravity.CENTER);
-    pad(page, 24, 24);
+    boolean compact = height() < 520;
+    pad(page, 24, compact ? 4 : 16);
     FrameLayout stage = new FrameLayout(this);
-    int diameter=Math.max(84, Math.min(width(),height())/2);
+    int diameter = Math.min(Math.min(width(), height()) / 2, Math.max(64, (height()-170)*2/3));
     add(page, stage, diameter, diameter);
-    gap(page, 28);
-    TextView title = text("", 20, WHITE, 8), lyric = text("", 24, SOFT, 7);
-    title.setGravity(Gravity.CENTER);
-    lyric.setGravity(Gravity.CENTER);
-    block(page, title);
-    gap(page, 18);
-    block(page, lyric);
-    ListeningViews.Space visual=new ListeningViews.Space(this,stage);
-    title.setMaxLines(1); lyric.setMaxLines(2);
+    gap(page, diameter / 4 + 8);
+    TextView title = text("", compact ? 15 : 19, WHITE, 8);
+    TextView lyric = text("", compact ? 16 : 22, SOFT, 7);
+    title.setMaxLines(1);
+    lyric.setLines(compact ? 2 : 3);
+    block(page, center(title));
+    gap(page, compact ? 4 : 12);
+    block(page, center(lyric));
+    TextView timing = center(text("Atur waktu lirik", 13, accent, 7));
+    pad(timing, 16, 12);
+    tap(timing, this::adjustTiming);
+    add(page, timing, WRAP, WRAP);
+    ListeningViews.Space visual = new ListeningViews.Space(this, stage);
     Runnable tick =
         new Runnable() {
-          String shown = "";
+          String shown = "", lastText = "";
+          int lastVisible = -1;
+          long nextVisual;
 
           @Override
           public void run() {
             if (!dialog.isShowing()) return;
             if (service == null || service.song == null) { dialog.dismiss(); return; }
-            if (!active) { main.postDelayed(this,750); return; }
+            if (!active) { main.postDelayed(this, 750); return; }
             String id = Core.id(service.song);
             if (!id.equals(shown)) {
               shown = id;
               stage.removeAllViews();
               frame(stage, cover(service.song, diameter/2), diameter, diameter, Gravity.CENTER);
               title.setText(service.song.optString("title"));
+              nextVisual = 0;
             }
-            if (canAnimate() && service.playing) {
-              float scale =
-                  1f + .04f * (1f - (float) Math.cos(System.currentTimeMillis() % 100000 * .0006));
-              stage.animate().scaleX(scale).scaleY(scale).setDuration(340).start();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now >= nextVisual) {
+              if (canAnimate() && service.playing) {
+                float scale = 1f + .04f * (1f - (float) Math.cos(now * .0006));
+                stage.animate().scaleX(scale).scaleY(scale).setDuration(340).start();
+              }
+              visual.sync(service);
+              nextVisual = now + 300;
             }
-            visual.sync(service);
-            lyric.setText(service.currentLine().optString("text"));
-            main.postDelayed(this, 350);
+            JSONObject cue = service.currentLine();
+            String line = cue.optString("text");
+            int end = Math.min(line.length(), Math.max(0, cue.optInt("visible")));
+            if (end != lastVisible || !line.equals(lastText)) {
+              lastText = line;
+              lastVisible = end;
+              SpannableString mark = new SpannableString(end == 0 ? "" : line);
+              if (end > 0) mark.setSpan(new android.text.style.ForegroundColorSpan(WHITE),
+                  0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              lyric.setText(mark);
+            }
+            main.postDelayed(this, service.lyricDelay(cue));
           }
         };
     page.setOnClickListener(v -> dialog.dismiss());
@@ -2823,7 +2851,7 @@ public final class MainActivity extends Ui {
     favoriteButton=(ImageView)info.getChildAt(info.getChildCount()-1);
     gap(body, 13);
     seek = experience().getBoolean("wave",true)?new ListeningViews.Wave(this,accent):new SeekBar(this);
-    seek.setMax(1000);
+    seek.setMax(seek instanceof ListeningViews.Wave ? 10000 : 1000);
     seek.setProgressTintList(ColorStateList.valueOf(accent));
     seek.setThumbTintList(ColorStateList.valueOf(accent));
     seek.setPadding(dp(7), 0, dp(7), 0);
@@ -2836,14 +2864,19 @@ public final class MainActivity extends Ui {
           }
 
           public void onStopTrackingTouch(SeekBar b) {
-            if (service != null && service.ready)
-              service.seek((int) (b.getProgress() * service.length() / 1000L));
             sliding = false;
+            if (b != seek) return;
+            if (b instanceof ListeningViews.Wave wave && wave.cancelled) {
+              progress();
+              return;
+            }
+            if (service != null && service.ready && currentId.equals(Core.id(service.song)))
+              service.seek(PlaybackPolicy.scalePosition(b.getProgress(), b.getMax(), service.length()));
           }
 
           public void onProgressChanged(SeekBar b, int v, boolean user) {
             if (user && service != null)
-              elapsed.setText(Core.time((long) v * service.length() / 1000));
+              elapsed.setText(Core.time(PlaybackPolicy.scalePosition(v, b.getMax(), service.length())));
           }
         });
     LinearLayout times = block(body, row());
