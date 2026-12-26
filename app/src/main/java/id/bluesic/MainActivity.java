@@ -1323,9 +1323,16 @@ public final class MainActivity extends Ui {
           line,
           () -> {
             if (service == null) return;
-            service.ytQueue = rows;
-            service.playYt(index);
+            JSONObject r = Core.change("online", "items", rows, "id", t.optString("id"));
+            service.start(r.optJSONObject("play"));
             toast("Memuat lagu…");
+          });
+      line.setOnLongClickListener(
+          v -> {
+            Core.run("online", "items", rows);
+            songMenu(
+                Core.run("get", "id", t.optString("id")).optJSONObject("track"), "online", "");
+            return true;
           });
     }
   }

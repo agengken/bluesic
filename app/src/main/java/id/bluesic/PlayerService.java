@@ -266,7 +266,7 @@ public final class PlayerService extends Service {
 
   void prefetch(JSONObject next) {
     String id = Core.id(next);
-    if (id.isEmpty() || id.equals(attempted) || Core.video(next)) return;
+    if (id.isEmpty() || id.startsWith("ytm:") || id.equals(attempted) || Core.video(next)) return;
     attempted = prepareId = id;
     try {
       MediaPlayer p = new MediaPlayer();
@@ -535,6 +535,11 @@ public final class PlayerService extends Service {
 
   void startAt(JSONObject s, long when) {
     if (s == null || Core.video(s)) return;
+    if (Core.id(s).startsWith("ytm:") && s.optString("stream").isEmpty()) {
+      resolveYt(s, when);
+      return;
+    }
+    ytToken++;
     handler.removeCallbacks(shutdown);
     discard();
     song = s;
@@ -615,21 +620,17 @@ public final class PlayerService extends Service {
     else skip("prev");
   }
 
-  org.json.JSONArray ytQueue;
-  int ytIndex, ytToken;
+  int ytToken;
 
-  void playYt(int index) {
-    if (ytQueue == null || index < 0 || index >= ytQueue.length()) return;
-    ytIndex = index;
+  private void resolveYt(JSONObject item, long when) {
     int token = ++ytToken;
-    JSONObject item = ytQueue.optJSONObject(index);
     MediaFiles.NETWORK.execute(
         () -> {
           try {
             JSONObject found = YouTube.resolve(item);
             handler.post(
                 () -> {
-                  if (token == ytToken) start(found);
+                  if (token == ytToken) startAt(found, when);
                 });
           } catch (Throwable e) {
             handler.post(
@@ -641,15 +642,6 @@ public final class PlayerService extends Service {
   }
 
   void skip(String action) {
-    if (ytQueue != null && Core.id(song).startsWith("ytm:")) {
-      int to = ytIndex + ("prev".equals(action) ? -1 : 1);
-      if (to >= 0 && to < ytQueue.length()) playYt(to);
-      else if ("end".equals(action)) {
-        pause();
-        seek(0);
-      }
-      return;
-    }
     JSONObject result = Core.change(action);
     if (result.has("play")) {
       start(result.optJSONObject("play"));

@@ -5,6 +5,7 @@ mod discovery;
 mod home;
 mod lyric;
 mod mixer;
+mod online;
 mod playlist;
 mod search;
 mod transfer;
@@ -29,7 +30,7 @@ impl Track {
         self.id.starts_with("content://")
     }
     fn playable(&self) -> bool {
-        self.local() || discovery::stream(&self.id)
+        self.local() || online::is(&self.id) || discovery::stream(&self.id)
     }
     fn matches(&self, terms: &[&str]) -> bool {
         if terms.is_empty() {
@@ -131,6 +132,7 @@ impl Engine {
                 v["offline"] = json!(self.saved.downloads.iter().any(|i| i == id));
                 v["liked"] = json!(self.saved.favorites.iter().any(|x| x == id));
                 v["plays"] = json!(self.saved.counts.get(id).copied().unwrap_or(0));
+                online::decorate(&mut v, s);
                 v
             }
             None => Value::Null,
@@ -296,6 +298,7 @@ impl Engine {
         let day = a["day"].as_i64().unwrap_or_default();
         match op {
             "home" => return self.home(value, day),
+            "online" => return self.online(&a),
             "mixSettings" => {
                 return mixer::settings(
                     self.saved.style,

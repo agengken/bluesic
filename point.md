@@ -34,3 +34,5 @@ Pengguna memilih fitur pertama (saran: build Bluesic apa adanya dulu, lalu tampi
 - Belum pernah dikompilasi/diuji. Antrean/next dan lanjut-putar untuk lagu YouTube belum ada.
 - Update 2: tab Online menampilkan lagu YouTube Music bersampul (ytResults), ketuk = putar, next/prev/otomatis lanjut (PlayerService.playYt). Belum dikompilasi. Berikutnya: beranda ala Spotify, layar pemutar, mini player.
 - bluesic-fix.zip rusak (MainActivity tergandakan); sudah diperbaiki di bluesic-v2.zip
+
+- Update 3: lagu online masuk mesin Rust (engine/src/online.rs): antrean, favorit, playlist. Tekan lama hasil Online = menu. cargo test lolos; Java belum dikompilasi.
