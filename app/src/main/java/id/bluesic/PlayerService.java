@@ -516,6 +516,7 @@ public final class PlayerService extends Service {
   }
 
   public void onDestroy() {
+    Island.hide();
     listener = null;
     stopPlayer();
     unregisterReceiver(unplug);

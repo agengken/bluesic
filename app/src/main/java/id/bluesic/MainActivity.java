@@ -2004,6 +2004,70 @@ public final class MainActivity extends Ui {
         });
   }
 
+  /** Sampul besar yang bergerak pelan dengan baris lirik; layar tetap menyala. */
+  void ambientMode() {
+    if (service == null || service.song == null) return;
+    android.app.Dialog dialog =
+        new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+    dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    LinearLayout page = col();
+    page.setGravity(Gravity.CENTER);
+    pad(page, 24, 24);
+    FrameLayout stage = new FrameLayout(this);
+    add(page, stage, 300, 300);
+    gap(page, 28);
+    TextView title = text("", 20, WHITE, 8), lyric = text("", 24, SOFT, 7);
+    title.setGravity(Gravity.CENTER);
+    lyric.setGravity(Gravity.CENTER);
+    block(page, title);
+    gap(page, 18);
+    block(page, lyric);
+    Runnable tick =
+        new Runnable() {
+          String shown = "";
+
+          @Override
+          public void run() {
+            if (!dialog.isShowing() || service == null || service.song == null) return;
+            String id = Core.id(service.song);
+            if (!id.equals(shown)) {
+              shown = id;
+              stage.removeAllViews();
+              frame(stage, cover(service.song, 24), 300, 300, Gravity.CENTER);
+              title.setText(service.song.optString("title"));
+            }
+            if (service.playing) {
+              float scale =
+                  1f + .04f * (1f - (float) Math.cos(System.currentTimeMillis() % 100000 * .0006));
+              stage.animate().scaleX(scale).scaleY(scale).setDuration(340).start();
+            }
+            lyric.setText(service.currentLine().optString("text"));
+            main.postDelayed(this, 350);
+          }
+        };
+    page.setOnClickListener(v -> dialog.dismiss());
+    dialog.setOnDismissListener(d -> main.removeCallbacks(tick));
+    dialog.setContentView(page);
+    dialog.show();
+    main.post(tick);
+  }
+
+  void toggleIsland() {
+    if (Island.shown()) {
+      Island.hide();
+      return;
+    }
+    if (!android.provider.Settings.canDrawOverlays(this)) {
+      toast("Izinkan Bluesic tampil di atas aplikasi lain, lalu coba lagi.");
+      startActivity(
+          new android.content.Intent(
+              android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+              Uri.parse("package:" + getPackageName())));
+      return;
+    }
+    if (service != null) Island.show(service);
+  }
+
   void songMenu(JSONObject s, String src, String list) {
     String id = Core.id(s);
     boolean liked = s.optBoolean("liked");
@@ -2018,6 +2082,15 @@ public final class MainActivity extends Ui {
           draw(true);
         });
     option(l, R.drawable.v_list_plus, "Tambah ke playlist", "", () -> chooseList(id));
+    if (service != null && id.equals(Core.id(service.song)))
+      option(l, R.drawable.v_audio_waveform, "Mode ambient", "Ketuk layar untuk keluar", this::ambientMode);
+    if (service != null && id.equals(Core.id(service.song)))
+      option(
+          l,
+          R.drawable.v_text_quote,
+          Island.shown() ? "Matikan Dynamic Island" : "Dynamic Island",
+          "Lirik mengambang di atas layar",
+          this::toggleIsland);
     if (src.equals("list"))
       option(
           l,
