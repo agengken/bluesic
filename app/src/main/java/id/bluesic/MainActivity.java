@@ -305,7 +305,9 @@ public final class MainActivity extends Ui {
               ? "Menyiapkan audio…"
               : song.optBoolean("offline")
                   ? "Unduhan"
-                  : Streams.web(currentId) ? "Streaming" : "Di perangkat");
+                  : currentId.startsWith("ytm:")
+                      ? "YouTube Music"
+                      : Streams.web(currentId) ? "Streaming" : "Di perangkat");
     if (movingArt != null
         && !state.optBoolean("still")
         && !service.playing

@@ -1,5 +1,6 @@
 package id.bluesic;
 
+import org.json.JSONObject;
 import android.Manifest;
 import android.content.ContentResolver;
 import android.content.ContentUris;
@@ -180,6 +181,13 @@ final class MediaFiles {
   static Bitmap cover(Context c, String id) {
     Bitmap b = cache.get(id);
     if (b != null || noCover.contains(id)) return b;
+    if (id.startsWith("ytm:")) {
+      JSONObject track = Core.run("get", "id", id).optJSONObject("track");
+      String url = track == null ? "" : track.optString("cover");
+      if (!url.isEmpty()) b = YouTube.picture(url);
+      if (b != null) cache.put(id, b);
+      return b;
+    }
     if (id.startsWith("content://")) {
       Uri uri = Uri.parse(id);
       if (Build.VERSION.SDK_INT >= 29)
