@@ -22,6 +22,8 @@ jobs:
       - run: cargo test --manifest-path engine/Cargo.toml --locked
       - run: bash build-rust.sh
       - run: mkdir -p ~/.android && echo "${{ secrets.DEBUG_KEYSTORE }}" | base64 -d > ~/.android/debug.keystore
+      - name: Tampilkan SHA-1 untuk Google Cloud
+        run: keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA1
       - run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:

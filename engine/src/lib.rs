@@ -299,6 +299,7 @@ impl Engine {
         match op {
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
+            "syncImport" => self.sync_import(&a),
             "keepOnline" => {
                 if online::is(id) && self.tracks.contains_key(id) {
                     self.remember(id);

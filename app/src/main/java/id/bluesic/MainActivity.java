@@ -111,6 +111,7 @@ public final class MainActivity extends Ui {
   protected void onResume() {
     super.onResume();
     active = true;
+    YtAccount.auto(this, () -> draw(true));
     refreshDownloads();
     main.removeCallbacks(refreshClock);
     refreshClock.run();
@@ -123,6 +124,12 @@ public final class MainActivity extends Ui {
     if (movingArt != null) movingArt.animate().cancel();
     main.removeCallbacks(refreshClock);
     super.onPause();
+  }
+
+  protected void onStop() {
+    DriveBackup.auto(this);
+    YtAccount.auto(this, () -> {});
+    super.onStop();
   }
 
   protected void onDestroy() {
@@ -927,6 +934,10 @@ public final class MainActivity extends Ui {
 
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == DriveBackup.REQUEST) {
+      if (data != null) DriveBackup.result(this, data);
+      return;
+    }
     if (result != RESULT_OK || data == null) return;
     if (data.getData() != null) {
       if (request == QR) {
@@ -2657,6 +2668,18 @@ public final class MainActivity extends Ui {
         "Ekspor favorit",
         "Daftar judul dan artis dalam CSV",
         () -> exportList("fav", "Favorit"));
+    rowEntry(
+        body,
+        R.drawable.v_users,
+        "Akun YouTube Music",
+        YtAccount.prefs(this).contains("cookie") ? "Sudah masuk" : "Masuk untuk sinkron",
+        () -> YtAccount.menu(this, () -> draw(true)));
+    rowEntry(
+        body,
+        R.drawable.v_save,
+        "Cadangan Google",
+        "Simpan dan pulihkan lewat akun Google",
+        () -> DriveBackup.menu(this));
     rowEntry(body, R.drawable.v_users, "Dengar bareng", "Gabung dengan kode teman", this::join);
     rowEntry(
         body,

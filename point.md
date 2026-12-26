@@ -36,3 +36,17 @@ Pengguna memilih fitur pertama (saran: build Bluesic apa adanya dulu, lalu tampi
 - bluesic-fix.zip rusak (MainActivity tergandakan); sudah diperbaiki di bluesic-v2.zip
 
 - Update 3: lagu online masuk mesin Rust (engine/src/online.rs): antrean, favorit, playlist. Tekan lama hasil Online = menu. cargo test lolos; Java belum dikompilasi.
+
+## Update 4: cadangan Google Drive
+- Permintaan: data tetap ada setelah update atau hapus aplikasi; login Google, sumber lagu YouTube.
+- DriveBackup.java: prefs "player" (favorit, playlist, riwayat, setelan, lirik) ke appDataFolder; otomatis saat aplikasi ditutup setelah sekali cadangkan/pulihkan.
+- Tidak ikut: file unduhan, posisi putar. Ini bukan sinkron akun YouTube Music.
+- Perlu di Google Cloud: aktifkan Drive API, OAuth Android, paket id.bluesic.dev, SHA-1 (ada di log Actions).
+- Belum dikompilasi dan belum diuji.
+
+## Update 5: akun YouTube Music (meniru Auralys)
+- LoginActivity (WebView, simpan cookie di prefs "ytm") + YtAccount (InnerTube tidak resmi, GPL-3.0).
+- Sinkron dua arah lagu disukai dan playlist (cocok lewat nama). Hanya menambah; hapus/batal suka tidak ikut.
+- Otomatis saat buka/tutup aplikasi setelah sinkron manual pertama.
+- Tidak perlu Google Cloud (itu hanya untuk Cadangan Drive, opsional).
+- Java belum dikompilasi; belum diuji dengan akun.
