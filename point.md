@@ -90,3 +90,10 @@ Status terbaru menggantikan catatan lama tentang lima fitur ini. Cara pakai dan 
 - Store.playlist_ids dan bindPlaylist menyimpan ID YouTube saat impor, pembuatan dan penggantian nama lokal. Nama ganda tidak lagi menimpa satu sama lain.
 - ListeningRoom.java dan RoomLink.java menangani peran host dan peserta di Wi-Fi lokal. Kode BLU4 memakai status langsung. BLU3 tetap didukung.
 - 12 pengujian Rust, cargo check Android ARM64, kompilasi resource dan Java serta simulasi transport dan baris terjemahan lulus. Pengujian APK pada perangkat dan layanan eksternal masih diperlukan.
+
+## Update 10 — sinkron otomatis dan gerakan antarmuka
+
+- Setelah login, periksa identitas akun lalu buka favorit, playlist dan ID playlist yang sesuai. Koleksi lokal lama tetap bisa dibuka dengan keluar. Sinkronisasi hanya menambahkan data.
+- Perubahan lokal memicu sinkron setelah 1,8 detik. Pemeriksaan tiap lima menit selama aplikasi aktif dan saat kembali setelah jeda. Pengiriman dibatalkan jika identitas yang dilaporkan berubah.
+- Transisi tab, halaman, menu, tombol, sampul, progres dan lirik mengikuti opsi Animasi dan efek kaca serta status animator Android.
+- 13 tes Rust, cargo check Android ARM64, AAPT2 dan kompilasi Java lulus. Simulasi dengan respons akun buatan menguji login, penggabungan perubahan, perbedaan akun dan jeda penjadwalan. Belum diuji dengan akun asli atau HP.

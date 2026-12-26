@@ -14,6 +14,7 @@ final class Core {
   }
 
   private static SharedPreferences prefs;
+  static volatile long collectionRevision;
 
   static native String scanQr(byte[] gray, int w, int h);
 
@@ -25,6 +26,7 @@ final class Core {
     if (prefs != null) return;
     prefs = ctx.getApplicationContext().getSharedPreferences("player", 0);
     run("init", "data", prefs.getString("state", "{}"));
+    YtAccount.restore(ctx);
   }
 
   static JSONObject obj(Object... fields) {
@@ -52,7 +54,18 @@ final class Core {
   static synchronized JSONObject change(String op, Object... args) {
     JSONObject result = run(op, args);
     String data = run("save").optString("data");
-    if (!data.isEmpty()) prefs.edit().putString("state", data).apply();
+    if (!data.isEmpty() && !data.equals(prefs.getString("state", ""))) {
+      prefs.edit().putString("state", data).apply();
+      if (op.equals("syncImport") || op.equals("bindPlaylist") || op.equals("collection"))
+        collectionRevision++;
+    }
+    if (!result.has("error")) {
+      switch (op) {
+        case "like": case "add": case "create": case "rename": case "matchLocal":
+          YtAccount.changed();
+          break;
+      }
+    }
     return result;
   }
 

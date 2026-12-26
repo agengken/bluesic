@@ -1,10 +1,12 @@
-# Bluesic · Panduan lima fitur
+# Bluesic · Sinkronisasi otomatis dan animasi
 
 Revisi kode sumber berbasis commit 2fd6332. Pertahankan kunci penandatanganan dan application ID lama bila ingin memperbarui aplikasi yang sudah terpasang. Jangan menghapus aplikasi lama sebelum mencadangkan data.
 
-## 1. Kaca di navigasi dan pemutar mini
+## 1. Animasi dan efek kaca
 
-Gulir daftar yang berisi banyak lagu. Bagian yang lewat di bawah kontrol diambil dalam resolusi rendah dan dibelokkan dengan kisi gambar. **Pengaturan → Animasi sampul dan kaca** dapat menonaktifkan pembiasan serta video. Tampilan kaca statis tetap tersedia jika gambar hanya bisa digambar dengan akselerasi perangkat keras.
+Transisi singkat mengikuti arah perpindahan tab. Pemutar dan menu muncul dari bawah. Saat dijeda, gambar sampul mengecil sedikit. Tombol merespons sentuhan dan baris lirik aktif mendapat penekanan ringan. Matikan melalui **Pengaturan → Animasi dan efek kaca**. Aplikasi juga memeriksa apakah animator diizinkan Android.
+
+Gulir daftar yang berisi banyak lagu. Bagian yang lewat di bawah kontrol diambil dalam resolusi rendah dan dibelokkan dengan kisi gambar. **Pengaturan → Animasi dan efek kaca** dapat menonaktifkan pembiasan serta video. Tampilan kaca statis tetap tersedia jika gambar hanya bisa digambar dengan akselerasi perangkat keras.
 
 ## 2. Sampul video per lagu
 
@@ -14,11 +16,14 @@ Buka **menu ⋯ lagu → Sampul video**. Pilih video pribadi yang didukung pemut
 
 Ketuk sampul, lalu ikon bahasa di sebelah judul **Lirik**. Pilih Indonesia atau Inggris. Untuk menerjemahkan satu baris saja, tekan lama baris tersebut. Teks yang dipilih dikirim lewat HTTPS ke layanan Google Translate tidak resmi setelah memilih bahasa. Internet diperlukan. Hasil hanya berada di memori. Waktu dan sorotan kata tetap memakai teks asli. Ketuk ikon bahasa lalu **Tampilkan lirik asli** untuk membatalkan atau membersihkan hasil. Jika penyedia mengubah jumlah baris, coba terjemahkan satu baris.
 
-## 4. Playlist YouTube Music
+## 4. Sinkronisasi YouTube Music otomatis
 
-Buka **Pengaturan → Akun YouTube Music**. Masuk dan coba **Impor favorit dan playlist ke HP** dulu. Playlist bertanda YouTube Music terhubung melalui ID. Nama lokal boleh diganti. Nama yang sama mendapat akhiran angka. Playlist lama tanpa ID tetap terpisah sehingga pengguna mungkin melihat dua salinan setelah impor pertama. Daftar lama dengan nama persis sama dilewati saat membuat playlist baru di akun.
+Buka **Pengaturan → Akun YouTube Music** dan login. Setelah identitas dikenali, Bluesic membuka koleksi akun tersebut dan langsung menyinkronkan penambahan favorit dan lagu YouTube di playlist. Tidak ada tombol konfirmasi sinkron. Setelah keluar, login lagi ke akun yang sama untuk membuka kembali koleksinya. Keluar mengembalikan tampilan favorit dan playlist perangkat sebelum login. Data versi lama tanpa identitas tidak diunggah otomatis. Riwayat, antrean, file dan setelan tetap dipakai bersama di HP.
 
-Impor otomatis hanya membaca akun. **Sinkron dua arah sekali** juga dapat menambahkan favorit, lagu dan playlist privat ke akun setelah konfirmasi. Jangan gunakan pilihan ini jika koleksi HP masih tercampur dengan akun lain. Menghapus lagu atau mengganti nama lokal tidak menghapus atau mengubah nama di akun. Login WebView, struktur respons dan API YouTube tidak resmi dapat berubah.
+- Perubahan lokal memicu sinkron setelah sekitar dua detik. Saat aplikasi aktif, Bluesic mengecek lagi setiap lima menit. Saat kembali ke aplikasi, pengecekan dijalankan jika sudah lewat 30 detik sejak pengecekan terakhir. Jika aplikasi ditutup paksa, pengecekan dilanjutkan saat dibuka lagi.
+- Playlist baru berisi lagu YouTube dapat dibuat di akun dengan akses privat. File lokal tidak diunggah. Playlist yang sudah terhubung dikenali lewat ID. Nama yang sama dapat memperoleh akhiran angka. Playlist tanpa ID dengan nama yang sudah ada di akun tidak dibuat ulang secara otomatis.
+- Hanya penambahan yang disinkronkan. Menghapus, membatalkan suka atau mengganti nama tidak diteruskan. Lagu yang masih ada di satu sisi bisa muncul kembali di sisi lain. Login ulang memerlukan koneksi internet untuk mengenali akun dan tidak memulihkan unduhan atau pengaturan dari HP lain.
+- Pengaturan menampilkan waktu sinkron terakhir atau status kesalahan. Pemeriksaan identitas memakai ID kanal jika tersedia, atau data akun seperti email dan handle. Perubahan identitas dapat mengharuskan login ulang. Jika akun tidak dapat dikenali atau berubah selama sesi, sinkron ditunda. Login WebView dan API YouTube Music tidak resmi dapat berubah.
 
 ## 5. Ruang dengar bareng
 
@@ -32,7 +37,7 @@ Status dikirim melalui UDP lokal dengan AES-GCM. Tidak ada berkas audio, URL pem
 
 ## Verifikasi
 
-- 12 pengujian Rust lulus. Pemeriksaan cargo check untuk aarch64-linux-android lulus.
+- 13 pengujian Rust lulus. Pemeriksaan cargo check untuk aarch64-linux-android lulus.
 - AAPT2 memproses resource dan manifest. ECJ mengompilasi Java 17 dengan kelas R hasil AAPT2, API publik Android 34, pustaka standar Java pada host dan NewPipeExtractor v0.27.1.
 - tests/FeatureTest.java menguji pemetaan baris dengan penerjemah simulasi serta pertukaran status lokal antara satu host dan dua peserta di loopback.
 - Belum diuji pada HP, lewat router fisik, dengan akun YouTube atau dengan layanan penerjemah sungguhan. APK belum dirakit atau ditandatangani.

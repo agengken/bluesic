@@ -63,6 +63,20 @@ public final class MainActivity extends Ui {
     }
   }
 
+  private boolean pageTransition, newCover;
+  private String drawnPage = "", drawnTrack = "";
+  private int direction;
+  private boolean artPlaying;
+  private int tabIndex(String page) {
+    return switch (page) {
+      case "home" -> 0;
+      case "search" -> 1;
+      case "browse", "library" -> 2;
+      case "stats" -> 3;
+      default -> -1;
+    };
+  }
+
   Route route = new Route("home", "all", "");
   final ArrayDeque<Route> back = new ArrayDeque<>();
   PlayerService service;
@@ -121,10 +135,18 @@ public final class MainActivity extends Ui {
     super.onSaveInstanceState(bundle);
   }
 
+  private long drawnRevision;
+  private final Runnable collectionUpdated = () -> {
+    if (!active || isDestroyed()) return;
+    if (page("settings") || (drawnRevision != Core.collectionRevision
+        && (page("library") || page("browse") || page("home")))) draw(true);
+  };
+
   protected void onResume() {
     super.onResume();
     active = true;
-    YtAccount.auto(this, () -> draw(true));
+    YtAccount.resume(collectionUpdated);
+    if (drawnRevision != Core.collectionRevision) collectionUpdated.run();
     refreshDownloads();
     main.removeCallbacks(refreshClock);
     refreshClock.run();
@@ -133,9 +155,9 @@ public final class MainActivity extends Ui {
 
   protected void onPause() {
     active = false;
+    YtAccount.pause(collectionUpdated);
     if (motion != null) motion.playing(false);
     main.removeCallbacks(downloadPoll);
-    if (movingArt != null) movingArt.animate().cancel();
     main.removeCallbacks(refreshClock);
     super.onPause();
   }
@@ -198,6 +220,7 @@ public final class MainActivity extends Ui {
     if (motion != null) motion.close();
     motion = null;
     if (keep && viewport != null) route.scroll = viewport.getScrollY();
+    drawnRevision = Core.collectionRevision;
     state = Core.state();
     song = state.optJSONObject("track");
     currentId = Core.id(song);
@@ -205,8 +228,16 @@ public final class MainActivity extends Ui {
       route = new Route("home", "all", "");
       back.clear();
     }
+    animations = !state.optBoolean("still");
+    pageTransition = !drawnPage.equals(route.page);
+    newCover = !drawnTrack.equals(currentId);
+    int oldTab = tabIndex(drawnPage), newTab = tabIndex(route.page);
+    direction = oldTab < 0 || newTab < 0 ? 0 : Integer.compare(newTab, oldTab);
+    drawnPage = route.page;
+    drawnTrack = currentId;
     if (movingArt != null) movingArt.animate().cancel();
     movingArt = null;
+    artPlaying = false;
     playerSource = null;
     ambience = null;
     lastWord = -1;
@@ -298,6 +329,11 @@ public final class MainActivity extends Ui {
       int y = route.scroll;
       v.post(() -> v.scrollTo(0, y));
     }
+    if (pageTransition && canAnimate()) {
+      if (full) enter(body, 0, 28, .99f, 285);
+      else if (direction != 0) enter(body, 16 * direction, 0, 1f, 210);
+      else enter(body, 0, 12, 1f, 200);
+    }
     progress();
   }
 
@@ -335,7 +371,8 @@ public final class MainActivity extends Ui {
         duration = service.song == null ? song.optInt("ms") : service.length();
     int part = duration > 0 ? (int) (1000L * t / duration) : 0;
     if (motion != null) motion.playing(active && service.playing && !service.buffering);
-    if (miniProgress != null) miniProgress.setProgress(part);
+    if (miniProgress != null)
+      miniProgress.setProgress(part, canAnimate() && Math.abs(part - miniProgress.getProgress()) < 35);
     boolean waiting = service.pending || service.buffering;
     if (playerSource != null && service.listening.active())
       playerSource.setText(service.listening.guest ? "Wi-Fi · Peserta" : "Wi-Fi · Host");
@@ -348,14 +385,11 @@ public final class MainActivity extends Ui {
                   : currentId.startsWith("ytm:")
                       ? "YouTube Music"
                       : Streams.web(currentId) ? "Streaming" : "Di perangkat");
-    if (movingArt != null
-        && !state.optBoolean("still")
-        && !service.playing
-        && movingArt.getScaleX() != 1f)
-      movingArt.animate().scaleX(1f).scaleY(1f).setDuration(210).start();
-    if (movingArt != null && !state.optBoolean("still") && service.playing) {
-      float scale = 1f + .017f * (1f - (float) Math.cos(t * .00063));
-      movingArt.animate().scaleX(scale).scaleY(scale).setDuration(485).start();
+    if (movingArt != null && canAnimate() && artPlaying != service.playing) {
+      artPlaying = service.playing;
+      float scale = artPlaying ? 1f : .955f;
+      movingArt.animate().scaleX(scale).scaleY(scale).setDuration(260)
+          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     }
     if (ambience != null && ambience.getTag() == null) {
       Bitmap picture = MediaFiles.cache.get(currentId);
@@ -381,7 +415,7 @@ public final class MainActivity extends Ui {
     if (seek != null && !sliding) {
       seek.setEnabled(duration > 1);
       seek.setSecondaryProgress(Math.max(part, service.buffered * 10));
-      seek.setProgress(part);
+      seek.setProgress(part, canAnimate() && Math.abs(part - seek.getProgress()) < 35);
       elapsed.setText(Core.time(t));
       total.setText(Core.time(duration));
     }
@@ -404,11 +438,16 @@ public final class MainActivity extends Ui {
         if (i >= 0 && i < lyricList.getChildCount()) {
           TextView match = (TextView) lyricList.getChildAt(i);
           match.setTextColor(accent);
+          if (canAnimate() && following) enter(match, -4, 0, 1f, 180);
           ScrollView target = words;
           if (following && target != null)
             target.post(
                 () ->
-                    target.smoothScrollTo(0, Math.max(0, match.getTop() - target.getHeight() / 3)));
+                    {
+                      int top = Math.max(0, match.getTop() - target.getHeight() / 3);
+                      if (canAnimate()) target.smoothScrollTo(0, top);
+                      else target.scrollTo(0, top);
+                    });
         }
         lastLine = i;
       }
@@ -433,7 +472,7 @@ public final class MainActivity extends Ui {
 
   void navigation() {
     LinearLayout nav = block(bottom, row());
-    nav.setBackground(state.optBoolean("still") ? glass(32, alpha(panel, 222))
+    nav.setBackground(!canAnimate() ? glass(32, alpha(panel, 222))
         : new GlassLens(viewport, nav, glass(32, alpha(panel, 166)), dp(32)));
     pad(nav, 5, 5);
     int[] icons = {
@@ -450,7 +489,10 @@ public final class MainActivity extends Ui {
       LinearLayout wrap = add(nav, col(), 0, 51, 1);
       wrap.setGravity(Gravity.CENTER);
       wrap.setSelected(on);
-      if (on) wrap.setBackground(glass(25, alpha(accent, 38)));
+      if (on) {
+        wrap.setBackground(glass(25, alpha(accent, 38)));
+        if (pageTransition) enter(wrap, -6 * direction, 0, .94f, 215);
+      }
       add(wrap, icon(icons[i], on ? accent : SOFT, 21), 21, 21);
       gap(wrap, 2);
       add(wrap, one(names[i], 10.7f, on ? accent : SOFT, 7), WRAP, WRAP);
@@ -815,7 +857,7 @@ public final class MainActivity extends Ui {
 
   void mini() {
     LinearLayout glass = block(bottom, col());
-    glass.setBackground(state.optBoolean("still") ? glass(22, alpha(glow, 235))
+    glass.setBackground(!canAnimate() ? glass(22, alpha(glow, 235))
         : new GlassLens(viewport, glass, glass(22, alpha(glow, 180)), dp(22)));
     glass.setElevation(dp(4));
     pad(glass, 10, 7);
@@ -842,6 +884,7 @@ public final class MainActivity extends Ui {
     miniProgress.setProgressTintList(ColorStateList.valueOf(accent));
     add(glass, miniProgress, FULL, 3);
     tap(glass, () -> go("player"));
+    if (newCover) enter(glass, 0, 9, .985f, 210);
     gap(bottom, 7);
   }
 
@@ -2115,7 +2158,7 @@ public final class MainActivity extends Ui {
               frame(stage, cover(service.song, 24), 300, 300, Gravity.CENTER);
               title.setText(service.song.optString("title"));
             }
-            if (service.playing) {
+            if (canAnimate() && service.playing) {
               float scale =
                   1f + .04f * (1f - (float) Math.cos(System.currentTimeMillis() % 100000 * .0006));
               stage.animate().scaleX(scale).scaleY(scale).setDuration(340).start();
@@ -2358,7 +2401,7 @@ public final class MainActivity extends Ui {
     art.setElevation(dp(7));
     movingArt = art;
     String clip = getSharedPreferences("motion", MODE_PRIVATE).getString(currentId, null);
-    if (clip != null && !state.optBoolean("still")) {
+    if (clip != null && canAnimate()) {
       art.setElevation(0f);
       motion = frame(stage, new MotionCover(this, Uri.parse(clip)), size, size, Gravity.CENTER);
       motion.setElevation(dp(8));
@@ -2398,12 +2441,13 @@ public final class MainActivity extends Ui {
           return swipes.onTouchEvent(e);
         });
     tap(art, () -> go("lyrics"));
-    if (motion == null && !state.optBoolean("still")) {
-      art.setScaleX(.96f);
-      art.setScaleY(.96f);
-      art.setAlpha(.5f);
-      art.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).start();
+    if (canAnimate() && motion == null) {
+      artPlaying = service != null && service.playing;
+      float scale = artPlaying ? 1f : .955f;
+      art.setScaleX(scale);
+      art.setScaleY(scale);
     }
+    if (newCover && !pageTransition) enter(stage, 14, 0, .975f, 245);
     gap(body, 21);
     LinearLayout info = block(body, row());
     LinearLayout desc = flex(info, col());
@@ -2727,7 +2771,7 @@ public final class MainActivity extends Ui {
     rowEntry(
         body,
         R.drawable.v_disc_3,
-        "Animasi sampul dan kaca",
+        "Animasi dan efek kaca",
         state.optBoolean("still") ? "Mati" : "Aktif",
         () -> {
           Core.change("still");
@@ -2778,9 +2822,7 @@ public final class MainActivity extends Ui {
         body,
         R.drawable.v_users,
         "Akun YouTube Music",
-        !YtAccount.prefs(this).contains("cookie") ? "Masuk untuk sinkron"
-            : YtAccount.prefs(this).getBoolean("autoImport", false)
-                ? "Sudah masuk · Impor otomatis" : "Sudah masuk · Manual",
+        YtAccount.status(this),
         () -> YtAccount.menu(this, () -> draw(true)));
     rowEntry(body, R.drawable.v_users, "Dengar bareng", "Gabung dengan kode teman", this::join);
     rowEntry(

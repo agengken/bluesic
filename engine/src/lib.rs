@@ -50,7 +50,17 @@ impl Track {
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
+struct Collection {
+    favorites: Vec<String>,
+    lists: BTreeMap<String, Vec<String>>,
+    playlist_ids: BTreeMap<String, String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
 struct Store {
+    account: String,
+    other_collections: HashMap<String, Collection>,
     favorites: Vec<String>,
     lists: BTreeMap<String, Vec<String>>,
     playlist_ids: BTreeMap<String, String>,
@@ -281,6 +291,9 @@ impl Engine {
                 || s.last == *id
                 || s.upcoming.contains(id)
                 || s.favorites.contains(id)
+                || s.other_collections.values().any(|c| {
+                    c.favorites.contains(id) || c.lists.values().any(|items| items.contains(id))
+                })
                 || s.recent.contains(id)
                 || s.lists.values().any(|items| items.contains(id))
         });
@@ -300,6 +313,21 @@ impl Engine {
         match op {
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
+            "collection" => {
+                // Empty key is the device collection, including pre-upgrade data.
+                let s = &mut self.saved;
+                if id != s.account {
+                    let next = s.other_collections.remove(id).unwrap_or_default();
+                    let previous = Collection {
+                        favorites: std::mem::replace(&mut s.favorites, next.favorites),
+                        lists: std::mem::replace(&mut s.lists, next.lists),
+                        playlist_ids: std::mem::replace(&mut s.playlist_ids, next.playlist_ids),
+                    };
+                    let old = std::mem::replace(&mut s.account, id.to_owned());
+                    s.other_collections.insert(old, previous);
+                }
+                return json!({"account":s.account});
+            }
             "bindPlaylist" => return self.bind_playlist(name, id, a["created"] == true),
             "syncImport" => self.sync_import(&a),
             "keepOnline" => {

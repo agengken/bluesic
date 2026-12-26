@@ -25,10 +25,10 @@ public final class LoginActivity extends Activity {
                 || isFinishing()) return;
             String cookie = CookieManager.getInstance().getCookie("https://music.youtube.com");
             if (cookie == null || !java.util.regex.Pattern.compile("(?:^|;\\s*)SAPISID=[^;]+").matcher(cookie).find()) return;
-            YtAccount.prefs(LoginActivity.this).edit().putString("cookie", cookie).putBoolean("autoImport", false).apply();
+            YtAccount.login(LoginActivity.this, cookie);
             android.widget.Toast.makeText(
                     LoginActivity.this,
-                    "Berhasil masuk. Pilih cara sinkron di Pengaturan → Akun YouTube Music.",
+                    "Berhasil masuk. Koleksi akan disinkronkan otomatis.",
                     android.widget.Toast.LENGTH_LONG)
                 .show();
             setResult(RESULT_OK);

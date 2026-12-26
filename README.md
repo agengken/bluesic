@@ -1,6 +1,6 @@
 # Bluesic 3.1
 
-**Revisi lima fitur** · Baca [panduan fitur dan pengujian](PANDUAN.md) sebelum memakai proyek.
+**Sinkronisasi otomatis dan animasi** · Baca [panduan fitur dan pengujian](PANDUAN.md) sebelum memakai proyek.
 
 Pemutar musik Android dengan mesin Rust dan antarmuka Android native. Cocok untuk Android 8.0 atau lebih baru, dengan prosesor ARM64, ARMv7, atau x86-64. Identitas aplikasi adalah `id.bluesic`. Versi ini menggunakan kunci yang sama dengan APK Bluesic 2.0 atau 3.0 yang dibagikan sebelumnya.
 
@@ -58,7 +58,7 @@ Untuk memindahkan daftar, buka menu playlist dan pilih **Kirim dengan QR** atau 
 
 ## Batasan dan privasi
 
-- **Pengaturan → Akun YouTube Music** menyediakan login opsional lewat WebView. Sesi disimpan di preferensi aplikasi. Pilih impor manual, impor otomatis saat aplikasi aktif kembali (jeda minimal dua menit), atau sinkron dua arah sekali dengan konfirmasi. Playlist terhubung berdasarkan ID YouTube. Nama sama dipisahkan dan diberi akhiran angka. Lagu yang dihapus bisa muncul kembali. Keluar tidak menghapus koleksi HP. Login dan akses API tidak resmi bisa berhenti bekerja.
+- **Pengaturan → Akun YouTube Music** memakai login opsional lewat WebView. Setelah login, penambahan favorit dan playlist YouTube tersinkron otomatis dua arah. Sesi tersimpan di preferensi aplikasi. Koleksi perangkat sebelum login tersedia saat keluar. Penghapusan tidak disinkronkan. Lihat [panduan](PANDUAN.md) untuk batasan dan pengaturan animasi.
 - Belum ada login Spotify, Canvas komersial atau ruang dengar lintas internet. Video dipilih dari HP dan ruang langsung memakai Wi-Fi lokal.
 - File dan riwayat ada di HP. Pencarian online mengirim kata kunci ke YouTube Music. Pencarian tambahan menghubungi Openverse, Apple dan Deezer, serta Google bila perlu saran ejaan. Gunakan Di HP untuk pencarian lokal. Pemutaran atau unduhan online menghubungi penyedia audio. Pencarian lirik, terjemahan, dan impor tautan menghubungi layanan yang dipilih. Pengguna memilih sendiri data yang dibagikan melalui poster, QR, CSV, atau kode posisi.
 - Revisi sumber ini belum dibangun menjadi APK atau diuji di perangkat. Petunjuk pemasangan APK 3.1 di atas merujuk ke rilis lama.

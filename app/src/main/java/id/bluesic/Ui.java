@@ -29,6 +29,42 @@ abstract class Ui extends Activity {
   float density;
   final Map<String, Bitmap> images = new HashMap<>();
   Dialog sheet;
+  boolean animations;
+  private final android.view.animation.Interpolator ease =
+      new android.view.animation.PathInterpolator(.2f, .75f, .25f, 1f);
+
+  boolean canAnimate() {
+    return animations && android.animation.ValueAnimator.areAnimatorsEnabled();
+  }
+
+  void enter(View v, int x, int y, float scale, int millis) {
+    if (!canAnimate()) return;
+    v.animate().cancel();
+    v.setTranslationX(dp(x));
+    v.setTranslationY(dp(y));
+    v.setScaleX(scale);
+    v.setScaleY(scale);
+    v.setAlpha(.55f);
+    v.animate().translationX(0f).translationY(0f).alpha(1f).scaleX(1f).scaleY(1f)
+        .setInterpolator(ease).setDuration(millis).start();
+  }
+
+  private android.animation.ObjectAnimator scaleTo(float scale, int duration) {
+    android.animation.ObjectAnimator animator = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+        (Object) null, android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, scale),
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, scale));
+    animator.setInterpolator(ease);
+    animator.setDuration(duration);
+    return animator;
+  }
+
+  void pressFeedback(View v) {
+    if (!canAnimate()) return;
+    android.animation.StateListAnimator states = new android.animation.StateListAnimator();
+    states.addState(new int[]{android.R.attr.state_pressed}, scaleTo(.93f, 90));
+    states.addState(new int[0], scaleTo(1f, 170));
+    v.setStateListAnimator(states);
+  }
 
   protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -210,6 +246,7 @@ abstract class Ui extends Activity {
     v.setContentDescription(alt);
     pad(v, (target - size) / 2, (target - size) / 2);
     tap(v, f);
+    pressFeedback(v);
     return v;
   }
 
@@ -373,9 +410,11 @@ abstract class Ui extends Activity {
     win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     win.setGravity(Gravity.BOTTOM);
     win.setDimAmount(.62f);
+    win.setWindowAnimations(0);
     win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     sheet.show();
     win.setLayout(dp(Math.min(520, width() - 12)), WRAP);
+    enter(scroll, 0, 24, .985f, 230);
     return l;
   }
 

@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.widget.Toast;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -23,19 +22,78 @@ final class YtAccount {
   private static final String ORIGIN = "https://music.youtube.com";
   private static final java.util.concurrent.ExecutorService IO =
       java.util.concurrent.Executors.newSingleThreadExecutor();
+  private static final android.os.Handler MAIN =
+      new android.os.Handler(android.os.Looper.getMainLooper());
+  private static final long INTERVAL = 300_000L;
+  private static Context app;
+  private static Runnable observer;
+  private static volatile int session;
+  private static int workerSession;
+  private static boolean running, again;
   private static long last;
+  private static final Runnable FLUSH = () -> start();
+  private static final Runnable POLL = new Runnable() {
+    @Override public void run() {
+      if (observer == null) return;
+      start();
+      MAIN.postDelayed(this, INTERVAL);
+    }
+  };
 
   static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences("ytm", 0);
   }
 
-  private static volatile int session;
-  private static int running = -1;
-  // Only the single IO worker reads or sets this value.
-  private static int workerSession;
+  static void restore(Context context) {
+    app = context.getApplicationContext();
+    SharedPreferences p = prefs(app);
+    Core.run("collection", "id", p.contains("cookie") ? p.getString("profile", "") : "");
+  }
 
-  private static void checkSession() throws InterruptedException {
-    if (session != workerSession) throw new InterruptedException();
+  static void resume(Runnable callback) {
+    observer = callback;
+    MAIN.removeCallbacks(POLL);
+    MAIN.postDelayed(POLL, INTERVAL);
+    if (last == 0 || android.os.SystemClock.elapsedRealtime() - last >= 30_000L) start();
+  }
+
+  static void pause(Runnable callback) {
+    if (observer != callback) return;
+    observer = null;
+    MAIN.removeCallbacks(POLL);
+  }
+
+  static void changed() {
+    MAIN.post(() -> {
+      if (app == null || !prefs(app).contains("cookie")) return;
+      MAIN.removeCallbacks(FLUSH);
+      MAIN.postDelayed(FLUSH, 1800);
+    });
+  }
+
+  private static void reset() {
+    synchronized (Core.class) {
+      session++;
+      last = 0;
+      running = again = false;
+      MAIN.removeCallbacks(FLUSH);
+      prefs(app).edit().clear().apply();
+      Core.change("collection", "id", "");
+    }
+  }
+
+  static void login(Context context, String cookie) {
+    Core.init(context);
+    reset();
+    prefs(app).edit().putString("cookie", cookie).apply();
+    start();
+  }
+
+  static String status(Context c) {
+    SharedPreferences p = prefs(c);
+    if (!p.contains("cookie")) return "Masuk · Favorit dan playlist otomatis dua arah";
+    if (running) return "Menyinkronkan koleksi…";
+    return p.getString("status", "Sinkron otomatis aktif");
   }
 
   static void menu(Activity a, Runnable refresh) {
@@ -43,94 +101,105 @@ final class YtAccount {
       a.startActivityForResult(new Intent(a, LoginActivity.class), LOGIN);
       return;
     }
-    boolean automatic = prefs(a).getBoolean("autoImport", false);
     new AlertDialog.Builder(a)
         .setTitle("Akun YouTube Music")
-        .setItems(
-            new String[] {
-              "Impor favorit dan playlist ke HP",
-              "Sinkron dua arah sekali…",
-              automatic ? "Matikan impor otomatis" : "Aktifkan impor otomatis",
-              "Keluar"
-            },
-            (d, which) -> {
-              if (which == 0) start(a, refresh, true, false);
-              else if (which == 1) {
-                new AlertDialog.Builder(a)
-                    .setTitle("Tambahkan lagu ke akun juga?")
-                    .setMessage("Favorit dan playlist YouTube dari HP ini bisa ditambahkan ke akun, "
-                        + "termasuk koleksi dari akun sebelumnya. Playlist ditautkan lewat ID. Nama yang sama "
-                        + "tetap terpisah. Penghapusan tidak ikut disinkronkan.")
-                    .setNegativeButton("Batal", null)
-                    .setPositiveButton("Sinkron sekali", (dialog, button) -> start(a, refresh, true, true))
-                    .show();
-              } else if (which == 2) {
-                prefs(a).edit().putBoolean("autoImport", !automatic).apply();
-                if (!automatic) start(a, refresh, true, false);
-                else refresh.run();
-              } else {
-                session++;
-                last = 0;
-                prefs(a).edit().clear().apply();
-                android.webkit.CookieManager.getInstance().removeAllCookies(null);
-                refresh.run();
-              }
-            })
-        .show();
+        .setMessage(status(a) + "\n\nFavorit dan lagu YouTube di playlist ditambahkan otomatis "
+            + "ke HP dan akun. Penghapusan tetap lokal. Keluar untuk kembali "
+            + "ke koleksi HP sebelum login.")
+        .setPositiveButton("Tutup", null)
+        .setNegativeButton("Keluar", (d, which) -> {
+          reset();
+          android.webkit.CookieManager.getInstance().removeAllCookies(null);
+          refresh.run();
+        }).show();
   }
 
-  static void auto(Activity a, Runnable refresh) {
-    if (!prefs(a).getBoolean("autoImport", false)) return;
-    if (System.currentTimeMillis() - last < 120000) return;
-    start(a, refresh, false, false);
+  private static void checkSession() throws InterruptedException {
+    if (session != workerSession) throw new InterruptedException();
   }
 
-  private static void start(Activity a, Runnable refresh, boolean loud, boolean upload) {
-    String cookie = prefs(a).getString("cookie", null);
+  private static void notifyUi() {
+    if (observer != null) observer.run();
+  }
+
+  private static void start() {
+    String cookie = prefs(app).getString("cookie", null);
     if (cookie == null) return;
+    if (running) { again = true; return; }
     int current = session;
-    if (running == current) {
-      if (loud) Toast.makeText(a, "Tunggu sinkronisasi selesai.", Toast.LENGTH_SHORT).show();
-      return;
-    }
-    running = current;
-    last = System.currentTimeMillis();
-    Context c = a.getApplicationContext();
-    if (loud) Toast.makeText(c, "Sinkron berjalan...", Toast.LENGTH_SHORT).show();
-    IO.execute(
-        () -> {
-          String message;
-          try {
-            workerSession = current;
-            checkSession();
-            int failed = sync(cookie, upload);
-            message = failed == 0 ? "Sinkron selesai" : "Sinkron selesai, " + failed + " gagal";
-          } catch (Exception e) {
-            message = "Sinkron gagal: " + e.getMessage();
+    running = true;
+    last = android.os.SystemClock.elapsedRealtime();
+    MAIN.post(() -> { if (session == current && running) notifyUi(); });
+    IO.execute(() -> {
+      workerSession = current;
+      String status;
+      try {
+        String profile = identify(cookie);
+        synchronized (Core.class) {
+          checkSession();
+          String old = prefs(app).getString("profile", "");
+          if (!old.isEmpty() && !old.equals(profile)) throw new IOException("Akun berubah");
+          if (old.isEmpty()) {
+            if (!profile.equals(Core.change("collection", "id", profile).optString("account")))
+              throw new IOException("Koleksi belum siap");
+            prefs(app).edit().putString("profile", profile).apply();
+            MAIN.post(() -> { if (session == current) notifyUi(); });
           }
-          String text = message;
-          a.runOnUiThread(
-              () -> {
-                if (session != current) return;
-                running = -1;
-                if (loud) Toast.makeText(c, text, Toast.LENGTH_LONG).show();
-                if (!a.isDestroyed()) refresh.run();
-              });
-        });
+        }
+        int failed = sync(cookie);
+        status = failed == 0 ? "Otomatis dua arah · Terakhir "
+            + new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date())
+            : "Sebagian belum sinkron · Akan dicoba lagi";
+      } catch (Exception e) {
+        status = "Belum sinkron · Periksa koneksi atau masuk ulang";
+      }
+      String message = status;
+      MAIN.post(() -> {
+        if (current != session) return;
+        prefs(app).edit().putString("status", message).apply();
+        running = false;
+        notifyUi();
+        if (again) {
+          again = false;
+          changed();
+        }
+      });
+    });
   }
 
-  private static int sync(String cookie, boolean upload) throws Exception {
+  private static String identify(String cookie) throws Exception {
+    JSONObject response = post(cookie, "account/account_menu", new JSONObject());
+    List<JSONObject> headers = find(response, "activeAccountHeaderRenderer");
+    if (headers.size() != 1) throw new IOException("Akun tidak dikenali");
+    JSONObject header = headers.get(0);
+    String channel = header.optString("channelId", "").trim();
+    String handle = text(header.optJSONObject("channelHandle")).trim();
+    String email = text(header.optJSONObject("email")).trim();
+    String key;
+    if (channel.matches("UC[a-zA-Z0-9_-]{22}")) key = "channel:" + channel;
+    else if (email.contains("@") && !email.contains("*"))
+      key = "email:" + email.toLowerCase(Locale.ROOT) + "/" + handle;
+    else if (handle.startsWith("@") && handle.length() > 1) key = "handle:" + handle;
+    else throw new IOException("Identitas belum tersedia");
+    byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+  }
+
+  private static int sync(String cookie) throws Exception {
     int failed = 0;
 
     // Favorit
     JSONArray liked = songs(cookie, "VLLM");
     Set<String> remote = ids(liked);
-    checkSession();
-    List<String> local = upload ? local("fav", "") : new ArrayList<>();
-    Core.change("syncImport", "name", "", "items", liked);
+    List<String> local;
+    synchronized (Core.class) {
+      checkSession();
+      local = local("fav", "");
+      Core.change("syncImport", "name", "", "items", liked);
+    }
     Collections.reverse(local); // yang terbaru disukai paling akhir
     for (String id : local) {
-      if (remote.contains(video(id))) continue;
+      if (!remote.add(video(id))) continue;
       try {
         post(cookie, "like/like", Core.obj("target", Core.obj("videoId", video(id))));
       } catch (IOException e) {
@@ -157,10 +226,11 @@ final class YtAccount {
         checkSession();
         List<String> here;
         synchronized (Core.class) {
+          checkSession();
           String name = Core.change("bindPlaylist", "name", p.getValue(), "id", remoteId)
               .getString("name");
           Core.change("syncImport", "name", name, "items", rows);
-          here = upload ? local("list", name) : Collections.emptyList();
+          here = local("list", name);
         }
         for (String id : here) {
           if (!there.add(video(id))) continue;
@@ -176,7 +246,6 @@ final class YtAccount {
       }
     }
 
-    if (!upload) return failed;
     for (String name : names) {
 
       JSONArray videos = new JSONArray();
@@ -185,10 +254,12 @@ final class YtAccount {
       try {
         JSONObject created = post(cookie, "playlist/create",
             Core.obj("title", name, "privacyStatus", "PRIVATE", "videoIds", videos));
-        checkSession();
-        String id = created.optString("playlistId");
-        if (id.isEmpty() || Core.change("bindPlaylist", "id", id, "name", name,
-            "created", true).has("error")) failed++;
+        synchronized (Core.class) {
+          checkSession();
+          String id = created.optString("playlistId");
+          if (id.isEmpty() || Core.change("bindPlaylist", "id", id, "name", name,
+              "created", true).has("error")) failed++;
+        }
       } catch (IOException e) {
         failed++;
       }
@@ -329,7 +400,7 @@ final class YtAccount {
     JSONArray runs = t == null ? null : t.optJSONArray("runs");
     for (int i = 0; runs != null && i < runs.length(); i++)
       s.append(runs.optJSONObject(i).optString("text"));
-    return s.toString();
+    return runs == null && t != null ? t.optString("simpleText", "") : s.toString();
   }
 
   private static JSONObject post(String cookie, String path, JSONObject body) throws Exception {
@@ -374,6 +445,7 @@ final class YtAccount {
       c.setRequestProperty("Origin", ORIGIN);
       c.setRequestProperty("X-Goog-AuthUser", "0");
       c.setRequestProperty("Authorization", "SAPISIDHASH " + now + "_" + hash);
+      checkSession();
       try (OutputStream out = c.getOutputStream()) {
         out.write(body.toString().getBytes(StandardCharsets.UTF_8));
       }
@@ -384,7 +456,10 @@ final class YtAccount {
         byte[] buffer = new byte[8192];
         for (int n; (n = in.read(buffer)) > 0; ) bytes.write(buffer, 0, n);
       }
-      return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      JSONObject result = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      if (result.has("error") || "STATUS_FAILED".equals(result.optString("status")))
+        throw new IOException("Permintaan ditolak");
+      return result;
     } finally {
       c.disconnect();
     }

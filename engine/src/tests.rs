@@ -113,3 +113,34 @@ fn tone() {
     assert_eq!(eq(3, 10).len(), 10);
     assert!(eq(2, 0).is_empty());
 }
+
+#[test]
+fn account_collections_survive_logout_prune_and_relogin() {
+    let mut e = Engine::default();
+    e.dispatch(json!({"op":"init","data":r#"{"lists":{"Legacy":[]},"favorites":[]}"#}));
+    e.dispatch(json!({"op":"collection","id":"one"}));
+    assert!(e.saved.lists.is_empty());
+    let id = "ytm:https://www.youtube.com/watch?v=12345678901";
+    e.dispatch(json!({"op":"bindPlaylist","id":"PL1","name":"Mix"}));
+    for name in ["", "Mix"] {
+        e.dispatch(json!({"op":"syncImport","name":name,"items":[{"id":id,"title":"Test"}]}));
+    }
+    e.dispatch(json!({"op":"collection","id":""}));
+    assert!(e.saved.lists.contains_key("Legacy"));
+    assert!(e.saved.favorites.is_empty());
+    e.dispatch(json!({"op":"collection","id":"two"}));
+    e.dispatch(json!({"op":"create","name":"Mix"}));
+    e.prune();
+    assert!(e.saved.playlist_ids.is_empty());
+    assert!(e.saved.lists["Mix"].is_empty());
+    let data = e.dispatch(json!({"op":"save"}));
+    let mut reloaded = Engine::default();
+    reloaded.dispatch(json!({"op":"init","data":data["data"]}));
+    for _ in 0..2 {
+        reloaded.dispatch(json!({"op":"collection","id":"one"}));
+        assert_eq!(reloaded.saved.favorites, [id]);
+        assert_eq!(reloaded.saved.lists["Mix"], [id]);
+        assert_eq!(reloaded.saved.playlist_ids["Mix"], "PL1");
+        assert_eq!(reloaded.song(id)["title"], "Test");
+    }
+}
