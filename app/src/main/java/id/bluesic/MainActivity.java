@@ -106,7 +106,7 @@ public final class MainActivity extends Ui {
     draw(false);
     if (!Core.state().optBoolean("scanned") || MediaFiles.allowed(this)) scan(false);
     if (bundle == null) receive(getIntent());
-    YtAccount.first(this, () -> draw(true));
+    YtAccount.first(this);
   }
 
   protected void onResume() {
@@ -128,7 +128,6 @@ public final class MainActivity extends Ui {
   }
 
   protected void onStop() {
-    DriveBackup.auto(this);
     YtAccount.auto(this, () -> {});
     super.onStop();
   }
@@ -935,14 +934,6 @@ public final class MainActivity extends Ui {
 
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
-    if (request == YtAccount.REQUEST) {
-      if (data != null) YtAccount.result(this, data);
-      return;
-    }
-    if (request == DriveBackup.REQUEST) {
-      if (data != null) DriveBackup.result(this, data);
-      return;
-    }
     if (result != RESULT_OK || data == null) return;
     if (data.getData() != null) {
       if (request == QR) {
@@ -2676,15 +2667,9 @@ public final class MainActivity extends Ui {
     rowEntry(
         body,
         R.drawable.v_users,
-        "Akun YouTube",
-        YtAccount.prefs(this).getBoolean("on", false) ? "Sinkron aktif" : "Masuk dengan akun Google",
+        "Akun YouTube Music",
+        YtAccount.prefs(this).contains("cookie") ? "Sudah masuk" : "Masuk untuk sinkron",
         () -> YtAccount.menu(this, () -> draw(true)));
-    rowEntry(
-        body,
-        R.drawable.v_save,
-        "Cadangan Google",
-        "Simpan dan pulihkan lewat akun Google",
-        () -> DriveBackup.menu(this));
     rowEntry(body, R.drawable.v_users, "Dengar bareng", "Gabung dengan kode teman", this::join);
     rowEntry(
         body,
