@@ -45,6 +45,31 @@ final class YouTube {
     return rows;
   }
 
+  /** Mix YouTube dari satu lagu: rekomendasi tanpa akun. */
+  static JSONArray mix(String url) throws Exception {
+    init();
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]v=([\\w-]{11})").matcher(url);
+    if (!m.find()) throw new IOException("Alamat lagu tidak dikenal");
+    String v = m.group(1);
+    JSONArray rows = new JSONArray();
+    for (StreamInfoItem s :
+        org.schabi.newpipe.extractor.playlist.PlaylistInfo.getInfo(
+                ServiceList.YouTube, "https://www.youtube.com/watch?v=" + v + "&list=RD" + v)
+            .getRelatedItems()) {
+      List<Image> pics = s.getThumbnails();
+      rows.put(
+          Core.obj(
+              "url", s.getUrl(),
+              "id", "ytm:" + s.getUrl(),
+              "title", s.getName(),
+              "name", s.getName(),
+              "artist", s.getUploaderName(),
+              "ms", s.getDuration() * 1000,
+              "cover", pics.isEmpty() ? "" : pics.get(pics.size() - 1).getUrl()));
+    }
+    return rows;
+  }
+
   /** Salinan lagu ditambah alamat audionya. */
   static JSONObject resolve(JSONObject song) throws Exception {
     init();
@@ -65,7 +90,9 @@ final class YouTube {
   }
 
   static android.graphics.Bitmap picture(String url) {
-    try (InputStream in = new URL(url).openStream()) {
+    // Sampul kecil (w60/w120) diminta ulang dalam ukuran besar agar tidak buram.
+    String sharp = url.replaceAll("=w\\d+-h\\d+", "=w544-h544");
+    try (InputStream in = new URL(sharp).openStream()) {
       return android.graphics.BitmapFactory.decodeStream(in);
     } catch (Exception e) {
       return null;

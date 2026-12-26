@@ -562,6 +562,7 @@ public final class MainActivity extends Ui {
     gap(body, 17);
     JSONArray recent = model.optJSONArray("recent");
     if (recent.length() > 0) albumRail("Dengarkan lagi", recent, false);
+    recommendations(body);
     moods(body);
     JSONArray albums = model.optJSONArray("albums");
     if (albums.length() > 0) albumRail("Album di HP", albums, true);
@@ -653,6 +654,86 @@ public final class MainActivity extends Ui {
     if (page("search")) draw(false);
     else go("search");
     if (!value.isEmpty()) onlineSearch(value);
+  }
+
+  org.json.JSONArray recRows;
+  String recSeed = "";
+
+  void recommendations(LinearLayout parent) {
+    String seed = "";
+    JSONArray recent =
+        Core.run("browse", "src", "recent", "offset", 0, "limit", 60).optJSONArray("items");
+    for (int i = 0; recent != null && i < recent.length() && seed.isEmpty(); i++) {
+      JSONObject s = recent.optJSONObject(i);
+      if (Core.id(s).startsWith("ytm:")) seed = s.optString("url");
+    }
+    LinearLayout box = col();
+    block(parent, box);
+    gap(parent, 17);
+    if (seed.equals(recSeed) && recRows != null) {
+      showRecommendations(box, recRows);
+      return;
+    }
+    block(box, text("Memuat rekomendasi…", 14, SOFT, 5));
+    String from = seed;
+    MediaFiles.NETWORK.execute(
+        () -> {
+          org.json.JSONArray found = null;
+          try {
+            if (!from.isEmpty()) found = YouTube.mix(from);
+          } catch (Throwable ignored) {
+          }
+          try {
+            if (found == null || found.length() == 0)
+              found = YouTube.songs("lagu populer Indonesia");
+          } catch (Throwable ignored) {
+          }
+          org.json.JSONArray rows = found;
+          main.post(
+              () -> {
+                if (isDestroyed()) return;
+                box.removeAllViews();
+                if (rows == null) {
+                  block(box, text("Rekomendasi gagal dimuat.", 14, SOFT, 5));
+                  return;
+                }
+                recSeed = from;
+                recRows = rows;
+                showRecommendations(box, rows);
+              });
+        });
+  }
+
+  void showRecommendations(LinearLayout box, org.json.JSONArray rows) {
+    block(box, text("Rekomendasi YouTube Music", 19, WHITE, 8));
+    gap(box, 8);
+    for (int i = 0; i < Math.min(rows.length(), 12); i++) {
+      JSONObject t = rows.optJSONObject(i);
+      LinearLayout line = row();
+      block(box, line);
+      pad(line, 0, 7);
+      ImageView art = new ImageView(this);
+      art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      add(line, art, 52, 52);
+      MediaFiles.COVERS.execute(
+          () -> {
+            android.graphics.Bitmap b = YouTube.picture(t.optString("cover"));
+            main.post(() -> art.setImageBitmap(b));
+          });
+      gap(line, 12);
+      LinearLayout col = flex(line, col());
+      block(col, one(t.optString("title"), 15, WHITE, 8));
+      gap(col, 3);
+      block(col, one(t.optString("artist"), 12, SOFT, 5));
+      tap(
+          line,
+          () -> {
+            if (service == null) return;
+            JSONObject r = Core.change("online", "items", rows, "id", t.optString("id"));
+            service.start(r.optJSONObject("play"));
+            toast("Memuat lagu…");
+          });
+    }
   }
 
   void moods(LinearLayout parent) {
