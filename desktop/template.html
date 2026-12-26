@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<title>Bluesic • Pindah playlist</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top left,#203e60,transparent 65%),#080e1b;min-height:100vh;color:#f5f9ff;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1020px;margin:auto;padding:50px 26px}header,nav,.desk,.brand{display:flex;gap:14px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}.brand{font-weight:800;font-size:1.5rem;letter-spacing:-1px}img{height:52px;border-radius:16px}
+small{font-size:.85rem;color:#90e2ff;font-weight:650}h1{letter-spacing:-.05em;line-height:1.05;font-size:clamp(36px,5vw,60px);margin:44px 0 15px}h2{font-size:1.25rem;margin:0 0 12px}p{margin:0 0 20px;color:#b4c8df;max-width:56ch}.desk{align-items:stretch;margin:32px 0}section,aside{flex:1 1 325px;border-radius:25px;padding:24px;border:1px solid #ffffff1c;background:#132239c9;min-width:0}aside{background:#0e1a2e;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center}button,.file{cursor:pointer;display:inline-flex;align-items:center;font:inherit;font-size:.91rem;font-weight:680;background:#223853;color:white;border-radius:24px;border:1px solid #ffffff1c;padding:11px 18px}button:disabled{opacity:.4;cursor:default}.go{background:#8edbff;color:#061429}button:hover,.file:hover{filter:brightness(1.1)}textarea{width:100%;padding:15px 16px;color:#fff;background:#070e1c;border:1px solid #94cbff4d;border-radius:15px;resize:vertical;font:inherit;font-size:15px;min-height:168px;margin:15px 0 12px;outline-color:#90e2ff}textarea::placeholder{color:#91a9c4}nav{gap:9px}canvas{border-radius:12px;width:100%;max-width:345px;image-rendering:pixelated}#status{color:#a9cbe5;font-weight:500;font-size:.95rem;margin:14px 0}#empty{width:100%;max-width:245px;aspect-ratio:1/1;display:grid;place-content:center;background:#14243c;border-radius:30px;border:2px dashed #345470;color:#84ceff;font-size:90px}#empty[hidden]{display:none}aside nav{justify-content:center}a{color:#8ad9ff}footer{color:#98b0cd;font-size:.87rem}details{margin-top:22px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 monospace}
+</style>
+<main>
+<header><div class="brand"><img alt="" src="data:image/png;base64,__ICON__">Bluesic</div><small>Mode offline</small></header>
+<h1>Pindah playlist</h1>
+<p>Bawa daftar lagu dari komputer ke HP atau sebaliknya. Hanya judul dan artis yang masuk ke kode QR.</p>
+<div class="desk"><section>
+<h2>Daftar lagu</h2>
+<nav><label class="file">Pilih playlist<input hidden id="list" type="file" accept=".csv,.m3u,.m3u8,.txt,.json"></label>
+<label class="file">Baca gambar QR<input hidden id="pic" type="file" accept="image/*" multiple></label></nav>
+<textarea spellcheck="false" aria-label="Daftar lagu" placeholder="Tulis satu lagu per baris dengan format Artis - Judul, atau tempel kode playlist Bluesic." id="entry"></textarea>
+<nav><button id="build" class="go" disabled>Buat QR</button><button id="csv" disabled>Simpan CSV</button><button id="clear">Hapus</button></nav>
+</section>
+<aside><div id="empty" aria-hidden="true">♫</div><canvas id="code" hidden></canvas>
+<div role="status" id="status">Menyiapkan Bluesic…</div>
+<nav id="arrows" hidden style="display:none"><button id="prev">Kembali</button><button id="save">Simpan PNG</button><button id="next">Lanjut</button></nav>
+</aside></div>
+<footer>
+<p>Di HP, buka <b>Koleksi › Playlist › Pindah playlist lewat QR</b>. Pilih foto kode QR. Kalau ada beberapa bagian, baca semua bagian sebelum mencocokkan lagu. Untuk daftar panjang, gunakan CSV.</p>
+<div>CSV, TXT, M3U dan JSON hingga 4,5 MB atau 5.000 entri. Semua data diproses di perangkat.</div>
+<details><summary>Lisensi komponen</summary><pre>__LICENSE__</pre></details></footer></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), input=el('entry'),statusLine=el('status'), canvas=el('code'), txt=new TextEncoder(), from=new TextDecoder();
+let lib, page=0,received=new Map();
+const say=s=>statusLine.textContent=s;
+function convert(a,p=0,w=0,h=0){
+ if(!lib||a.length>4500000)throw Error("Berkas terlalu besar atau modul belum siap.");
+ const b=lib.buffer();new Uint8Array(lib.memory.buffer,b,a.length).set(a);
+ const ptr=lib.convert(a.length,p,w,h);return JSON.parse(from.decode(new Uint8Array(lib.memory.buffer,ptr,lib.result_len())));
+}
+function save(blob,name){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+function reset(){page=0;el('empty').hidden=false;canvas.hidden=true;el('arrows').style.display="none";say("Kodenya akan muncul di sini.")}
+const cell=v=>'"'+(/^[=+@-]/.test(v)?"'":"")+v.replace(/"/g,'""').replace(/[\r\n]+/g," ")+'"';
+function accept(r){
+ if(!r.items)throw Error("Tidak menemukan QR playlist Bluesic.");
+ received.set(r.page,r.items);
+ input.value='Title,Artist\r\n'+Array.from(received.keys()).sort((a,b)=>a-b).flatMap(i=>received.get(i)).map(t=>cell(t.title)+','+cell(t.artist)).join('\r\n');
+ el("csv").disabled=false;reset();say(received.size+' dari '+r.pages+' bagian diterima. Simpan hasilnya ke CSV.');
+}
+function draw(p){
+ try{
+  let data=input.value.trim();if(!data){reset();return}
+  const r=convert(txt.encode(data),p);if(r.items){received.clear();accept(r);return}
+  if(!r.bits)throw Error(r.error||"Tidak dapat membaca daftar.");
+  page=p;let k=Math.max(4,Math.floor(920/(r.n+8)));canvas.width=canvas.height=k*(r.n+8);const c=canvas.getContext('2d');
+  c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='black';
+  for(let i=0;i<r.bits.length;i++)if(r.bits[i]==='1')c.fillRect(((i%r.n)+4)*k,(Math.floor(i/r.n)+4)*k,k,k);
+  el('empty').hidden=true;canvas.hidden=false;el('arrows').style.display="flex";el('prev').disabled=p===0;el('next').disabled=r.page>=r.pages;
+  say('Bagian '+r.page+' / '+r.pages+' · '+r.count+' dari '+r.total+' lagu');
+ }catch(e){reset();say(e.message)}
+}
+el('prev').onclick=()=>draw(page-1);el('next').onclick=()=>draw(page+1);el('build').onclick=()=>draw(0);
+el('save').onclick=()=>canvas.toBlob(b=>save(b,'Bluesic-QR-'+(page+1)+'.png'));
+el('csv').onclick=()=>save(new Blob([input.value],{type:"text/csv;charset=utf-8"}),"Bluesic.csv");
+input.oninput=()=>{received.clear();el("csv").disabled=true;reset()};
+el('clear').onclick=()=>{input.value="";input.oninput()};
+el('list').onchange=async e=>{let f=e.target.files[0];e.target.value='';if(!f)return;if(f.size>4500000){say("Pilih berkas hingga 4,5 MB.");return}input.value=await f.text();input.oninput();draw(0)};
+el('pic').onchange=async e=>{
+ let files=Array.from(e.target.files);e.target.value='';
+ for(let f of files){try{
+   const im=await createImageBitmap(f),s=Math.min(1,1500/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+   const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);im.close();let m=g.getImageData(0,0,c.width,c.height).data;const a=new Uint8Array(m.length/4);
+   for(let i=0;i<a.length;i++)a[i]=(m[4*i]+2*m[4*i+1]+m[4*i+2])/4;
+   accept(convert(a,0,c.width,c.height));
+ }catch(ex){say("Gambar QR belum terbaca. Coba pilih gambar yang lebih jelas.");break}}
+};
+WebAssembly.instantiate(Uint8Array.from(atob("__WASM__"),x=>x.charCodeAt(0)),{}).then(x=>{lib=x.instance.exports;el("build").disabled=false;reset()}).catch(()=>say("Gunakan browser modern yang mendukung WebAssembly."));
+</script></html>

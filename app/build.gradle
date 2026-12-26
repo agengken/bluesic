@@ -1,0 +1,37 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "id.bluesic"
+    compileSdk 34
+    ndkVersion "28.2.13676358"
+    defaultConfig {
+        applicationId "id.bluesic"
+        minSdk 26
+        targetSdk 34
+        versionCode 4
+        versionName "3.1"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+        coreLibraryDesugaringEnabled true
+    }
+    buildTypes {
+        debug { applicationIdSuffix ".dev" }
+    }
+}
+
+tasks.named("preBuild").configure {
+    doFirst {
+        ["arm64-v8a", "armeabi-v7a", "x86_64"].each { abi ->
+            if (!file("src/main/jniLibs/${abi}/libbluesic.so").isFile()) {
+                throw new GradleException("Jalankan bash build-rust.sh dari root proyek sebelum Gradle.")
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation "com.github.TeamNewPipe:NewPipeExtractor:v0.27.1"
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs_nio:2.1.5"
+}

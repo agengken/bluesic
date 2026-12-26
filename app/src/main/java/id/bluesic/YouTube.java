@@ -1,0 +1,107 @@
+package id.bluesic;
+
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.schabi.newpipe.extractor.*;
+import org.schabi.newpipe.extractor.downloader.*;
+import org.schabi.newpipe.extractor.search.SearchExtractor;
+import org.schabi.newpipe.extractor.stream.*;
+
+/** Mencari lagu di YouTube dan mengambil alamat audionya (NewPipeExtractor, GPL-3.0). */
+final class YouTube {
+  private static boolean ready;
+
+  private static synchronized void init() {
+    if (ready) return;
+    NewPipe.init(new Http());
+    ready = true;
+  }
+
+  /** Daftar lagu dari YouTube Music. */
+  static JSONArray songs(String query) throws Exception {
+    init();
+    SearchExtractor search =
+        ServiceList.YouTube.getSearchExtractor(query, Collections.singletonList("music_songs"), "");
+    search.fetchPage();
+    JSONArray rows = new JSONArray();
+    for (InfoItem item : search.getInitialPage().getItems()) {
+      if (!(item instanceof StreamInfoItem)) continue;
+      StreamInfoItem s = (StreamInfoItem) item;
+      List<Image> pics = s.getThumbnails();
+      rows.put(
+          Core.obj(
+              "url", s.getUrl(),
+              "id", "ytm:" + s.getUrl(),
+              "title", s.getName(),
+              "name", s.getName(),
+              "artist", s.getUploaderName(),
+              "ms", s.getDuration() * 1000,
+              "cover", pics.isEmpty() ? "" : pics.get(pics.size() - 1).getUrl()));
+    }
+    return rows;
+  }
+
+  /** Salinan lagu ditambah alamat audionya. */
+  static JSONObject resolve(JSONObject song) throws Exception {
+    init();
+    StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, song.getString("url"));
+    AudioStream best = null;
+    for (AudioStream a : info.getAudioStreams()) {
+      if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
+      if (best == null || a.getAverageBitrate() > best.getAverageBitrate()) best = a;
+    }
+    if (best == null) throw new IOException("Tidak ada audio yang bisa diputar");
+    return new JSONObject(song.toString()).put("stream", best.getContent());
+  }
+
+  static JSONObject find(String title, String artist) throws Exception {
+    JSONArray rows = songs(title + " " + artist);
+    if (rows.length() == 0) throw new IOException("Lagu tidak ditemukan");
+    return resolve(rows.getJSONObject(0));
+  }
+
+  static android.graphics.Bitmap picture(String url) {
+    try (InputStream in = new URL(url).openStream()) {
+      return android.graphics.BitmapFactory.decodeStream(in);
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  private static final class Http extends Downloader {
+    @Override
+    public Response execute(Request request) throws IOException {
+      HttpURLConnection c = (HttpURLConnection) new URL(request.url()).openConnection();
+      c.setConnectTimeout(20000);
+      c.setReadTimeout(20000);
+      c.setRequestMethod(request.httpMethod());
+      c.setRequestProperty(
+          "User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0");
+      for (Map.Entry<String, List<String>> h : request.headers().entrySet())
+        for (String v : h.getValue()) c.addRequestProperty(h.getKey(), v);
+      byte[] body = request.dataToSend();
+      if (body != null) {
+        c.setDoOutput(true);
+        try (OutputStream out = c.getOutputStream()) {
+          out.write(body);
+        }
+      }
+      int code = c.getResponseCode();
+      String text = "";
+      try (InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream()) {
+        if (in != null) {
+          ByteArrayOutputStream all = new ByteArrayOutputStream();
+          byte[] buffer = new byte[8192];
+          for (int n; (n = in.read(buffer)) > 0; ) all.write(buffer, 0, n);
+          text = new String(all.toByteArray(), StandardCharsets.UTF_8);
+        }
+      }
+      return new Response(
+          code, c.getResponseMessage(), c.getHeaderFields(), text, c.getURL().toString());
+    }
+  }
+}
