@@ -535,7 +535,8 @@ public final class PlayerService extends Service {
 
   void startAt(JSONObject s, long when) {
     if (s == null || Core.video(s)) return;
-    if (Core.id(s).startsWith("ytm:") && s.optString("stream").isEmpty()) {
+    if (Core.id(s).startsWith("ytm:") && s.optString("stream").isEmpty()
+        && Streams.cached(this, s) == null) {
       resolveYt(s, when);
       return;
     }

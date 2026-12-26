@@ -62,6 +62,11 @@ final class Streams {
 
   static void source(Context c, MediaPlayer p, JSONObject s) throws Exception {
     String id = Core.id(s);
+    File saved = id.startsWith("ytm:") ? cached(c, s) : null;
+    if (saved != null) {
+      p.setDataSource(saved.getPath());
+      return;
+    }
     if (s.has("stream")) {
       p.setDataSource(s.getString("stream"));
       return;

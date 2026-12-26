@@ -299,6 +299,12 @@ impl Engine {
         match op {
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
+            "keepOnline" => {
+                if online::is(id) && self.tracks.contains_key(id) {
+                    self.remember(id);
+                    push_first(&mut self.saved.downloads, id, 1000);
+                }
+            }
             "mixSettings" => {
                 return mixer::settings(
                     self.saved.style,

@@ -89,6 +89,30 @@ final class YouTube {
     return resolve(rows.getJSONObject(0));
   }
 
+  /** Unduh audio per 1 MB; permintaan utuh sering diperlambat server. */
+  static void save(JSONObject song, File to) throws Exception {
+    String url = resolve(song).getString("stream");
+    long at = 0, total = Long.MAX_VALUE;
+    byte[] buffer = new byte[16384];
+    try (OutputStream out = new FileOutputStream(to)) {
+      while (at < total) {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(20000);
+        c.setRequestProperty("Range", "bytes=" + at + "-" + (at + 1048575));
+        if (c.getResponseCode() != 206) throw new IOException("HTTP " + c.getResponseCode());
+        String range = c.getHeaderField("Content-Range");
+        if (range == null) throw new IOException("Ukuran audio tidak diketahui");
+        total = Long.parseLong(range.substring(range.indexOf('/') + 1));
+        long before = at;
+        try (InputStream in = c.getInputStream()) {
+          for (int n; (n = in.read(buffer)) > 0; at += n) out.write(buffer, 0, n);
+        }
+        if (at == before) throw new IOException("Unduhan terputus");
+      }
+    }
+  }
+
   static android.graphics.Bitmap picture(String url) {
     // Sampul kecil (w60/w120) diminta ulang dalam ukuran besar agar tidak buram.
     String sharp = url.replaceAll("=w\\d+-h\\d+", "=w544-h544");

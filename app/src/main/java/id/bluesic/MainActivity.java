@@ -1968,6 +1968,42 @@ public final class MainActivity extends Ui {
     }
   }
 
+  void keepYt(JSONObject s, boolean remove) {
+    String id = Core.id(s);
+    java.io.File file = Streams.file(this, id);
+    if (file == null) {
+      toast("Penyimpanan tidak tersedia.");
+      return;
+    }
+    if (remove) {
+      file.delete();
+      Core.change("undownload", "id", id);
+      draw(true);
+      return;
+    }
+    toast("Mengunduh…");
+    android.content.Context app = getApplicationContext();
+    MediaFiles.NETWORK.execute(
+        () -> {
+          String message = "Tersimpan offline.";
+          java.io.File part = new java.io.File(file.getPath() + ".part");
+          try {
+            YouTube.save(s, part);
+            if (!part.renameTo(file)) throw new java.io.IOException("Gagal menyimpan berkas");
+            Core.change("keepOnline", "id", id);
+          } catch (Throwable e) {
+            part.delete();
+            message = "Unduhan gagal: " + e.getMessage();
+          }
+          String done = message;
+          main.post(
+              () -> {
+                android.widget.Toast.makeText(app, done, 1).show();
+                if (!isDestroyed()) draw(true);
+              });
+        });
+  }
+
   void songMenu(JSONObject s, String src, String list) {
     String id = Core.id(s);
     boolean liked = s.optBoolean("liked");
@@ -1992,6 +2028,15 @@ public final class MainActivity extends Ui {
             Core.change("remove", "name", list, "id", id);
             draw(true);
           });
+    if (id.startsWith("ytm:")) {
+      boolean offline = s.optBoolean("offline");
+      option(
+          l,
+          offline ? R.drawable.v_trash_2 : R.drawable.v_download,
+          offline ? "Hapus unduhan" : "Simpan offline",
+          offline ? "Hanya hapus salinan di Bluesic" : "Pastikan kamu berhak menyimpan audio ini",
+          () -> keepYt(s, offline));
+    }
     if (!Core.video(s)) {
       if (Streams.web(id)) {
         option(
