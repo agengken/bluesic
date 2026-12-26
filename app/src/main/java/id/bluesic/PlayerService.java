@@ -575,10 +575,46 @@ public final class PlayerService extends Service {
       p.prepareAsync();
       handler.postDelayed(timeout, 25000);
       loadArt(p, id);
+      autoLyrics(s);
       signal();
     } catch (Exception e) {
       playbackError();
     }
+  }
+
+  /** Ambil lirik tersinkron dari LRCLIB untuk lagu online yang belum punya lirik. */
+  private void autoLyrics(JSONObject s) {
+    String id = Core.id(s);
+    if (!id.startsWith("ytm:") || Core.hasLyrics(id)) return;
+    MediaFiles.NETWORK.execute(
+        () -> {
+          try {
+            JSONObject query = new JSONObject(s.toString());
+            query.put("artist", s.optString("artist").replace(" - Topic", ""));
+            org.json.JSONArray found = MediaFiles.versions(query);
+            long seconds = s.optLong("ms") / 1000;
+            for (int i = 0; i < found.length(); i++) {
+              JSONObject v = found.optJSONObject(i);
+              if (v == null || v.isNull("syncedLyrics")) continue;
+              String lrc = v.optString("syncedLyrics");
+              // Durasi harus mirip, supaya lirik versi lain tidak meleset.
+              if (lrc.isEmpty()
+                  || lrc.length() > 160000
+                  || (seconds > 0 && Math.abs(v.optLong("duration") - seconds) > 5)) continue;
+              handler.post(
+                  () -> {
+                    if (Core.hasLyrics(id)) return;
+                    Core.putLyrics(id, lrc);
+                    if (id.equals(Core.id(song))) {
+                      Core.loadLyrics(id);
+                      signal();
+                    }
+                  });
+              return;
+            }
+          } catch (Exception ignored) {
+          }
+        });
   }
 
   int position() {

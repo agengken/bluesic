@@ -83,6 +83,10 @@ final class Core {
     return "lyric:" + id;
   }
 
+  static boolean hasLyrics(String id) {
+    return prefs.contains(lyricsKey(id));
+  }
+
   static void putLyrics(String id, String data) {
     prefs.edit().putString(lyricsKey(id), data).apply();
   }
