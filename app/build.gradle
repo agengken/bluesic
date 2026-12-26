@@ -8,7 +8,7 @@ android {
         applicationId "id.bluesic"
         minSdk 26
         targetSdk 34
-        versionCode 4
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInteger() + 100)
         versionName "3.1"
     }
     compileOptions {

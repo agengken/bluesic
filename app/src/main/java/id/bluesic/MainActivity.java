@@ -101,6 +101,7 @@ public final class MainActivity extends Ui {
 
   protected void onCreate(Bundle bundle) {
     super.onCreate(bundle);
+    main.postDelayed(() -> Updater.check(this), 3000);
     bound = bindService(new Intent(this, PlayerService.class), connection, BIND_AUTO_CREATE);
     draw(false);
     if (!Core.state().optBoolean("scanned") || MediaFiles.allowed(this)) scan(false);
