@@ -145,8 +145,20 @@ abstract class Ui extends Activity {
     return d;
   }
 
+  /** Kaca: dasar tembus pandang, kilau di atas, dan tepi terang. */
+  android.graphics.drawable.Drawable glass(int r, int base) {
+    GradientDrawable shine =
+        new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {0x30ffffff, 0x0cffffff, 0x04ffffff, 0x16ffffff});
+    shine.setCornerRadius(dp(r));
+    shine.setStroke(Math.max(1, dp(1)), 0x48ffffff);
+    return new android.graphics.drawable.LayerDrawable(
+        new android.graphics.drawable.Drawable[] {shape(base, r, 0), shine});
+  }
+
   void round(View v, int r) {
-    v.setBackground(shape(panel, r, 0));
+    v.setBackground(glass(r, (panel & 0x00ffffff) | 0xb4000000));
     v.setClipToOutline(true);
   }
 

@@ -393,7 +393,7 @@ public final class MainActivity extends Ui {
 
   void navigation() {
     LinearLayout nav = block(bottom, row());
-    nav.setBackground(shape(alpha(panel, 239), 32, 0x2cceeaff));
+    nav.setBackground(glass(32, alpha(panel, 190)));
     pad(nav, 5, 5);
     int[] icons = {
       R.drawable.v_house,
