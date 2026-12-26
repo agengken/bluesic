@@ -20,15 +20,18 @@ public final class LoginActivity extends Activity {
         new WebViewClient() {
           @Override
           public void onPageFinished(WebView view, String url) {
-            if (!url.startsWith("https://music.youtube.com")) return;
+            android.net.Uri page = android.net.Uri.parse(url);
+            if (!"https".equals(page.getScheme()) || !"music.youtube.com".equals(page.getAuthority())
+                || isFinishing()) return;
             String cookie = CookieManager.getInstance().getCookie("https://music.youtube.com");
-            if (cookie == null || !cookie.contains("SAPISID=")) return;
-            YtAccount.prefs(LoginActivity.this).edit().putString("cookie", cookie).putBoolean("auto", true).apply();
+            if (cookie == null || !java.util.regex.Pattern.compile("(?:^|;\\s*)SAPISID=[^;]+").matcher(cookie).find()) return;
+            YtAccount.prefs(LoginActivity.this).edit().putString("cookie", cookie).putBoolean("autoImport", false).apply();
             android.widget.Toast.makeText(
                     LoginActivity.this,
-                    "Masuk. Sinkron berjalan otomatis.",
+                    "Berhasil masuk. Pilih cara sinkron di Pengaturan → Akun YouTube Music.",
                     android.widget.Toast.LENGTH_LONG)
                 .show();
+            setResult(RESULT_OK);
             finish();
           }
         });

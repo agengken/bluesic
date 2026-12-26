@@ -55,3 +55,38 @@ Pengguna memilih fitur pertama (saran: build Bluesic apa adanya dulu, lalu tampi
 - Pengguna batal pakai Google Cloud. Update 6 dan Cadangan Drive dibuang.
 - Login diminta saat buka pertama, sinkron otomatis setelahnya. Perbaikan lagu dobel (banding ID video).
 - Belum dikompilasi/diuji.
+
+## Update 8 — audit terhadap Auralys 4.3.6
+
+Basis Bluesic agengken/bluesic 2fd6332. Catatan ini memperbarui status lama di atas. Mesin Rust dan UI Android Java dipertahankan.
+
+### Koreksi di folder ini
+- MainActivity dan Ui kini menampilkan navigasi dan pemutar mini mengambang dengan lapisan transparan. Konten dapat bergulir di belakang kontrol. Jarak bawah mengikuti tinggi kontrol.
+- Sebelumnya ytResults dipanggil saat mengetik, sedangkan onlineSearch meminta tiga katalog yang hasilnya tidak pernah ditampilkan. Sekarang tekan Cari untuk YouTube Music, lalu pilih sumber lain bila perlu. Tautan HTTPS ditangani terpisah.
+- Login bersifat opsional. Setelan lama auto tidak lagi memicu unggahan. Impor otomatis hanya membaca akun. Penambahan ke akun memerlukan konfirmasi setiap kali. Keluar menghentikan permintaan berikutnya, tetapi permintaan yang sudah terkirim mungkin selesai.
+- LoginActivity memeriksa domain dan nama cookie. YtAccount menolak pengalihan HTTP serta melewati ID video rusak.
+
+### Prioritas berikutnya
+1. Uji login dan sinkron dengan akun uji. YtAccount memakai nama playlist yang dipotong menjadi 50 karakter. Dua nama identik bisa salah dipasangkan. Simpan ID playlist dan pisahkan koleksi per akun sebelum memperluas sinkronisasi. Bandingkan dengan utils/SyncUtils.kt. Sesi masih tersimpan di SharedPreferences biasa.
+2. Uji pemutar ketika jaringan putus, layar dikunci dan antrean berpindah. PlayerService melewati persiapan lagu ytm pada jalur transisi sehingga crossfade online belum setara lagu lokal. Bandingkan Levels.java dengan playback/audio/LoudnessEngine.kt untuk normalisasi per lagu.
+3. Ui.glass memakai gradasi dan garis tepi. Untuk efek pembiasan lihat ui/component/GlassLens.kt. Gerakan sampul saat ini berupa zoom, belum berupa klip seperti SpotifyCanvasClient.kt. Island.java sudah menampilkan lirik mengambang.
+4. Tambah terjemahan di layar lirik seperti LyricsTranslationHelper.kt dan integrasi akun Spotify seperti SpotifyLogin.kt. Impor tautan hanya membaca metadata.
+5. Dengar bareng saat ini menyamakan posisi satu kali. Kontrol jeda, lompat dan ganti lagu bersama perlu koneksi ruang dan sinkronisasi waktu seperti listentogether/ListenTogetherManager.kt.
+6. Periksa kewajiban distribusi NewPipeExtractor GPL-3.0, sertakan pemberitahuan lisensi dan sumber yang sesuai sebelum membagikan APK.
+
+### Uji sebelum rilis
+- Jalankan workflow pada lingkungan uji dengan penerbitan Releases dimatikan bila belum siap membagikan APK. Workflow asli memerlukan DEBUG_KEYSTORE. Paket debug id.bluesic.dev berbeda dari id.bluesic.
+- Uji layar kecil, lanskap, keyboard dan baris terakhir koleksi. Periksa bahwa menempel tautan belum mengirim pencarian, lalu coba pencarian kosong, gagal dan coba lagi.
+- Uji mulai tanpa akun, impor manual, pembatalan konfirmasi, logout saat impor dan pergantian akun. Pastikan tidak ada perubahan akun saat hanya mengimpor.
+- Pemeriksaan lokal terbatas pada kompilasi Java 17 dengan ECJ, kelas Android 14 Robolectric, NewPipeExtractor v0.27.1 dan R sementara, serta pemeriksaan XML dan referensi resource. Gradle, JNI, APK dan perilaku perangkat belum diuji.
+
+## Update 9 — lima fitur
+
+Status terbaru menggantikan catatan lama tentang lima fitur ini. Cara pakai dan keterbatasan ada di PANDUAN.md.
+
+- GlassLens.java membelokkan gambar konten di belakang navigasi dan mini player memakai drawBitmapMesh.
+- MotionCover.java menampilkan video lokal tanpa suara per lagu melalui TextureView. Kontrol pemutar mendapat lapisan kaca.
+- LyricTranslation.java menampilkan terjemahan dalam aplikasi serta mempertahankan offset sorotan kata.
+- Store.playlist_ids dan bindPlaylist menyimpan ID YouTube saat impor, pembuatan dan penggantian nama lokal. Nama ganda tidak lagi menimpa satu sama lain.
+- ListeningRoom.java dan RoomLink.java menangani peran host dan peserta di Wi-Fi lokal. Kode BLU4 memakai status langsung. BLU3 tetap didukung.
+- 12 pengujian Rust, cargo check Android ARM64, kompilasi resource dan Java serta simulasi transport dan baris terjemahan lulus. Pengujian APK pada perangkat dan layanan eksternal masih diperlukan.

@@ -8,6 +8,7 @@ import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.*;
 import android.text.*;
+import android.text.InputFilter;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;

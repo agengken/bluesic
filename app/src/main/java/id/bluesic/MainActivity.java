@@ -9,6 +9,7 @@ import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.*;
 import android.text.*;
+import android.text.InputFilter;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
@@ -40,6 +41,12 @@ public final class MainActivity extends Ui {
   JSONObject posterSong;
   TextView playerSource;
   ImageView movingArt;
+  MotionCover motion;
+  static final int PICK_MOTION = 702;
+  String motionId;
+  volatile int translationJob;
+  String translatedId = "";
+  Map<String,String> translations = Collections.emptyMap();
   View ambience;
   int lastWord = -1;
   boolean checking;
@@ -101,12 +108,17 @@ public final class MainActivity extends Ui {
 
   protected void onCreate(Bundle bundle) {
     super.onCreate(bundle);
+    if (bundle != null) motionId = bundle.getString("motionId");
     main.postDelayed(() -> Updater.check(this), 3000);
     bound = bindService(new Intent(this, PlayerService.class), connection, BIND_AUTO_CREATE);
     draw(false);
     if (!Core.state().optBoolean("scanned") || MediaFiles.allowed(this)) scan(false);
     if (bundle == null) receive(getIntent());
-    YtAccount.first(this);
+  }
+
+  @Override protected void onSaveInstanceState(Bundle bundle) {
+    bundle.putString("motionId", motionId);
+    super.onSaveInstanceState(bundle);
   }
 
   protected void onResume() {
@@ -121,18 +133,16 @@ public final class MainActivity extends Ui {
 
   protected void onPause() {
     active = false;
+    if (motion != null) motion.playing(false);
     main.removeCallbacks(downloadPoll);
     if (movingArt != null) movingArt.animate().cancel();
     main.removeCallbacks(refreshClock);
     super.onPause();
   }
 
-  protected void onStop() {
-    YtAccount.auto(this, () -> {});
-    super.onStop();
-  }
-
   protected void onDestroy() {
+    translationJob++;
+    if (motion != null) motion.close();
     netToken++;
     if (service != null) service.listener = null;
     if (bound) unbindService(connection);
@@ -184,6 +194,9 @@ public final class MainActivity extends Ui {
 
   void draw(boolean keep) {
     if (isFinishing() || isDestroyed()) return;
+    translationJob++;
+    if (motion != null) motion.close();
+    motion = null;
     if (keep && viewport != null) route.scroll = viewport.getScrollY();
     state = Core.state();
     song = state.optJSONObject("track");
@@ -228,7 +241,8 @@ public final class MainActivity extends Ui {
     body = col();
     viewport.addView(body, new ScrollView.LayoutParams(FULL, WRAP));
     add(layout, viewport, FULL, 0, 1);
-    bottom = block(layout, col());
+    bottom = frame(root, col(), Math.min(width(), 640), WRAP,
+        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
     body.setPadding(dp(19), dp(12), dp(19), dp(16));
     bottom.setPadding(dp(13), dp(4), dp(13), dp(10));
     switch (route.page) {
@@ -262,7 +276,22 @@ public final class MainActivity extends Ui {
     }
     if (!full) {
       if (song != null && !page("queue")) mini();
-      if (!page("queue")) navigation();
+      if (!page("queue")) {
+        navigation();
+        LinearLayout controls = bottom;
+        viewport.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+          for (int i = 0; i < controls.getChildCount(); i++)
+            controls.getChildAt(i).postInvalidateOnAnimation();
+        });
+        // Let artwork scroll behind the controls, keeping the last row reachable.
+        ScrollView list = viewport;
+        list.setClipToPadding(false);
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {alpha(bg, 0), alpha(bg, 150), bg}));
+        bottom.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+          if (list.getPaddingBottom() != b - t) list.setPadding(0, 0, 0, b - t);
+        });
+      }
     } else bottom.setVisibility(View.GONE);
     if (route.scroll > 0) {
       ScrollView v = viewport;
@@ -305,9 +334,12 @@ public final class MainActivity extends Ui {
     int t = service.song == null ? service.savedPosition(currentId) : service.position(),
         duration = service.song == null ? song.optInt("ms") : service.length();
     int part = duration > 0 ? (int) (1000L * t / duration) : 0;
+    if (motion != null) motion.playing(active && service.playing && !service.buffering);
     if (miniProgress != null) miniProgress.setProgress(part);
     boolean waiting = service.pending || service.buffering;
-    if (playerSource != null)
+    if (playerSource != null && service.listening.active())
+      playerSource.setText(service.listening.guest ? "Wi-Fi · Peserta" : "Wi-Fi · Host");
+    else if (playerSource != null)
       playerSource.setText(
           waiting
               ? "Menyiapkan audio…"
@@ -365,7 +397,7 @@ public final class MainActivity extends Ui {
         lastWord = -1;
         if (lastLine >= 0 && lastLine < lyricList.getChildCount()) {
           TextView old = (TextView) lyricList.getChildAt(lastLine);
-          old.setText(old.getText().toString());
+          old.setText(lyricText((String)old.getTag()));
         }
         if (lastLine >= 0 && lastLine < lyricList.getChildCount())
           ((TextView) lyricList.getChildAt(lastLine)).setTextColor(SOFT);
@@ -383,7 +415,7 @@ public final class MainActivity extends Ui {
       int from = line.optInt("from", -1), to = line.optInt("to");
       if (i >= 0 && i < lyricList.getChildCount() && from >= 0 && from != lastWord) {
         TextView word = (TextView) lyricList.getChildAt(i);
-        SpannableString mark = new SpannableString(word.getText().toString());
+        SpannableString mark = new SpannableString(lyricText((String)word.getTag()));
         if (from < to && to <= mark.length()) {
           mark.setSpan(
               new android.text.style.ForegroundColorSpan(WHITE),
@@ -401,7 +433,8 @@ public final class MainActivity extends Ui {
 
   void navigation() {
     LinearLayout nav = block(bottom, row());
-    nav.setBackground(glass(32, alpha(panel, 190)));
+    nav.setBackground(state.optBoolean("still") ? glass(32, alpha(panel, 222))
+        : new GlassLens(viewport, nav, glass(32, alpha(panel, 166)), dp(32)));
     pad(nav, 5, 5);
     int[] icons = {
       R.drawable.v_house,
@@ -416,7 +449,8 @@ public final class MainActivity extends Ui {
       boolean on = page(target) || (i == 2 && page("browse"));
       LinearLayout wrap = add(nav, col(), 0, 51, 1);
       wrap.setGravity(Gravity.CENTER);
-      if (on) wrap.setBackground(shape(alpha(accent, 31), 25, 0));
+      wrap.setSelected(on);
+      if (on) wrap.setBackground(glass(25, alpha(accent, 38)));
       add(wrap, icon(icons[i], on ? accent : SOFT, 21), 21, 21);
       gap(wrap, 2);
       add(wrap, one(names[i], 10.7f, on ? accent : SOFT, 7), WRAP, WRAP);
@@ -661,7 +695,7 @@ public final class MainActivity extends Ui {
     query = value;
     if (page("search")) draw(false);
     else go("search");
-    if (!value.isEmpty()) onlineSearch(value);
+    if (!value.isEmpty()) submit();
   }
 
   org.json.JSONArray recRows;
@@ -781,7 +815,9 @@ public final class MainActivity extends Ui {
 
   void mini() {
     LinearLayout glass = block(bottom, col());
-    glass.setBackground(gradient(glow, panel, 22));
+    glass.setBackground(state.optBoolean("still") ? glass(22, alpha(glow, 235))
+        : new GlassLens(viewport, glass, glass(22, alpha(glow, 180)), dp(22)));
+    glass.setElevation(dp(4));
     pad(glass, 10, 7);
     LinearLayout bar = block(glass, row());
     add(bar, cover(song, 12), 43, 43);
@@ -934,8 +970,23 @@ public final class MainActivity extends Ui {
 
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == YtAccount.LOGIN) {
+      if (result == RESULT_OK) draw(true);
+      return;
+    }
     if (result != RESULT_OK || data == null) return;
     if (data.getData() != null) {
+      if (request == PICK_MOTION) {
+        if (motionId == null) return;
+        Uri uri = data.getData();
+        try {
+          if (!"content".equals(uri.getScheme())) throw new SecurityException();
+          getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          saveMotion(motionId, uri.toString());
+        } catch (SecurityException e) { toast("Pilih video dari penyimpanan HP."); }
+        motionId = null;
+        return;
+      }
       if (request == QR) {
         scanImage(data.getData());
         return;
@@ -1019,7 +1070,7 @@ public final class MainActivity extends Ui {
           public void onTextChanged(CharSequence s, int a, int b, int c) {
             query = s.toString();
             main.removeCallbacks(delayedSearch);
-            main.postDelayed(delayedSearch, 130);
+            main.postDelayed(delayedSearch, online ? 350 : 130);
           }
 
           public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -1050,7 +1101,6 @@ public final class MainActivity extends Ui {
             () -> {
               online = true;
               draw(false);
-              if (!query.trim().isEmpty()) submit();
             }),
         WRAP,
         41);
@@ -1078,9 +1128,15 @@ public final class MainActivity extends Ui {
       streamDialog(q);
       return;
     }
+    if (online && (q.contains("://") || q.contains("@"))) {
+      toast("Masukkan judul atau nama artis.");
+      return;
+    }
     Core.change("history", "name", q);
-    if (online) onlineSearch(q);
-    else results();
+    main.removeCallbacks(delayedSearch);
+    if (online) submitted = q;
+    catalog = false;
+    results();
   }
 
   final JSONArray[] hits = new JSONArray[3];
@@ -1156,12 +1212,12 @@ public final class MainActivity extends Ui {
                                 if (token != netToken || isDestroyed()) return;
                                 extra[slot] = more;
                                 pendingCatalogs--;
-                                if (online && query.trim().equals(remoteQ)) results();
+                                if (online && catalog && query.trim().equals(remoteQ)) results();
                               });
                         });
                   }
                 }
-                if (online && query.trim().equals(remoteQ)) results();
+                if (online && catalog && query.trim().equals(remoteQ)) results();
               });
         });
   }
@@ -1211,7 +1267,7 @@ public final class MainActivity extends Ui {
                     if (++musicResponses == 2) improve(token, term);
                   }
                   if (index == 0 && rows != null) Core.run("net", "items", rows);
-                  if (online && query.trim().equals(remoteQ)) results();
+                  if (online && catalog && query.trim().equals(remoteQ)) results();
                 });
           });
     }
@@ -1292,15 +1348,15 @@ public final class MainActivity extends Ui {
         add(
             line,
             button(
-                R.drawable.v_play,
-                "Putar",
+                R.drawable.v_external_link,
+                "Pilihan lagu",
                 accent,
                 18,
                 42,
-                () -> playOnline(t)),
+                () -> titleOptions(t)),
             42,
             42);
-        tap(line, () -> playOnline(t));
+        tap(line, () -> titleOptions(t));
       }
       gap(l, 10);
     }
@@ -1339,7 +1395,7 @@ public final class MainActivity extends Ui {
           R.drawable.v_refresh_cw,
           "Coba lagi",
           unavailable + " sumber belum terhubung",
-          this::submit);
+          () -> onlineSearch(q));
     rowEntry(
         l,
         R.drawable.v_external_link,
@@ -1354,6 +1410,8 @@ public final class MainActivity extends Ui {
         () -> external("https://open.spotify.com/search/" + Uri.encode(q)));
   }
 
+  String submitted = "";
+  boolean catalog;
   int ytToken;
   String ytQuery = "", ytError = "";
   org.json.JSONArray ytRows;
@@ -1379,7 +1437,7 @@ public final class MainActivity extends Ui {
                   if (!q.equals(ytQuery) || isDestroyed()) return;
                   ytRows = found;
                   ytError = why;
-                  if (online && query.trim().equals(q)) results();
+                  if (online && !catalog && query.trim().equals(q)) results();
                 });
           });
     }
@@ -1392,6 +1450,8 @@ public final class MainActivity extends Ui {
       return;
     }
     org.json.JSONArray rows = ytRows;
+    if (rows.length() == 0)
+      block(l, text("Lagu tidak ditemukan. Coba tambahkan nama artis.", 14, SOFT, 5));
     for (int i = 0; i < rows.length(); i++) {
       int index = i;
       JSONObject t = rows.optJSONObject(i);
@@ -1526,8 +1586,7 @@ public final class MainActivity extends Ui {
         block(
             l,
             text(
-                "Judul dari Apple Music dan Deezer. Saran ejaan dari Google. Openverse juga memuat"
-                    + " rekaman suasana.",
+                "Tekan Cari untuk mencari di YouTube Music. Ketuk lagu untuk memutar atau tahan untuk membuka menu.",
                 12,
                 SOFT,
                 5));
@@ -1568,7 +1627,19 @@ public final class MainActivity extends Ui {
       return;
     }
     if (online) {
-      ytResults(l, q);
+      if (!q.equals(submitted)) {
+        rowEntry(l, R.drawable.v_search, "Cari atau buka tautan",
+            "Tekan Cari untuk melanjutkan", this::submit);
+      } else if (catalog && q.equals(remoteQ)) {
+        rowEntry(l, R.drawable.v_arrow_left, "Kembali ke YouTube Music", "", this::submit);
+        catalogResults(l, q);
+      } else {
+        rowEntry(l, R.drawable.v_globe, "Cari di sumber lain",
+            "Apple Music, Deezer, Openverse dan saran ejaan Google",
+            () -> { catalog = true; onlineSearch(q); });
+        section(l, "YouTube Music", null, null);
+        ytResults(l, q);
+      }
     } else {
       showList(l, "device", "", q, 0);
       rowEntry(l, R.drawable.v_globe, "Cari audio online", q, () -> searchOnline(q));
@@ -1684,7 +1755,7 @@ public final class MainActivity extends Ui {
                 body,
                 R.drawable.v_list_music,
                 title,
-                list.optInt("size") + " lagu",
+                list.optInt("size") + " lagu" + (list.isNull("playlistId") ? "" : " · YouTube Music"),
                 () -> go("browse", "list", title));
           }
           break;
@@ -2090,6 +2161,14 @@ public final class MainActivity extends Ui {
           draw(true);
         });
     option(l, R.drawable.v_list_plus, "Tambah ke playlist", "", () -> chooseList(id));
+    option(l, R.drawable.v_play, "Sampul video", "Pilih video dari HP · tanpa suara",
+        () -> {
+          motionId = id;
+          if (state.optBoolean("still")) toast("Aktifkan animasi di Pengaturan agar video tampil.");
+          pick(PICK_MOTION, "video/*");
+        });
+    if (getSharedPreferences("motion", MODE_PRIVATE).contains(id))
+      option(l, R.drawable.v_minus, "Lepas sampul video", "Kembali ke gambar", () -> saveMotion(id, null));
     if (service != null && id.equals(Core.id(service.song)))
       option(l, R.drawable.v_audio_waveform, "Mode ambient", "Ketuk layar untuk keluar", this::ambientMode);
     if (service != null && id.equals(Core.id(service.song)))
@@ -2148,7 +2227,7 @@ public final class MainActivity extends Ui {
       }
       option(l, R.drawable.v_image, "Poster lagu", "", () -> posterOptions(s));
       if (id.equals(currentId))
-        option(l, R.drawable.v_users, "Dengar bareng", "Bagikan posisi lagu", () -> invite(s));
+        option(l, R.drawable.v_users, "Dengar bareng", "Ruang Wi-Fi atau kode posisi", () -> invite(s));
       if (id.startsWith("content://"))
         option(l, R.drawable.v_alarm_clock, "Alarm musik", "Gunakan aplikasi Jam", () -> alarm(s));
       option(l, R.drawable.v_skip_forward, "Putar setelah ini", "", () -> enqueue(id, true));
@@ -2239,6 +2318,20 @@ public final class MainActivity extends Ui {
     keyboard(ed);
   }
 
+  void saveMotion(String id, String uri) {
+    SharedPreferences clips = getSharedPreferences("motion", MODE_PRIVATE);
+    String old = clips.getString(id, null);
+    clips.edit().putString(id, uri).apply();
+    if (old != null && !clips.getAll().containsValue(old) && !Core.id(song).equals(old)) {
+      // Keep access to any document also imported as playable audio.
+      if (Core.run("get", "id", old).optJSONObject("track") == null) {
+        try { getContentResolver().releasePersistableUriPermission(Uri.parse(old),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (SecurityException ignored) {}
+      }
+    }
+    draw(true);
+  }
+
   void player() {
     LinearLayout bar = block(body, row());
     add(
@@ -2252,17 +2345,31 @@ public final class MainActivity extends Ui {
     block(now, center(label));
     gap(now, 1);
     playerSource = block(now, center(one("", 11, 0xffc8d8f5, 6)));
+    tap(now, this::join);
     add(
         bar,
         button(R.drawable.v_ellipsis, "Opsi lagu", WHITE, 25, 46, () -> songMenu(song, "", "")),
         46,
         46);
-    int size = Math.min(420, Math.min(width() - 64, Math.max(166, height() - 458)));
+    int size = Math.min(420, Math.min(width() - 64, Math.max(166, height() - 472)));
     gap(body, 12);
     FrameLayout stage = block(body, new FrameLayout(this));
     ImageView art = frame(stage, cover(song, 24), size, size, Gravity.CENTER);
     art.setElevation(dp(7));
     movingArt = art;
+    String clip = getSharedPreferences("motion", MODE_PRIVATE).getString(currentId, null);
+    if (clip != null && !state.optBoolean("still")) {
+      art.setElevation(0f);
+      motion = frame(stage, new MotionCover(this, Uri.parse(clip)), size, size, Gravity.CENTER);
+      motion.setElevation(dp(8));
+      motion.setOutlineProvider(new ViewOutlineProvider() {
+        @Override public void getOutline(View v, Outline o) {
+          o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(24));
+        }
+      });
+      motion.setClipToOutline(true);
+      movingArt = null;
+    }
     GestureDetector swipes =
         new GestureDetector(
             this,
@@ -2291,7 +2398,7 @@ public final class MainActivity extends Ui {
           return swipes.onTouchEvent(e);
         });
     tap(art, () -> go("lyrics"));
-    if (!state.optBoolean("still")) {
+    if (motion == null && !state.optBoolean("still")) {
       art.setScaleX(.96f);
       art.setScaleY(.96f);
       art.setAlpha(.5f);
@@ -2350,6 +2457,8 @@ public final class MainActivity extends Ui {
     gap(body, 7);
     LinearLayout controls = block(body, row());
     controls.setGravity(Gravity.CENTER);
+    controls.setBackground(glass(40, alpha(panel, 115)));
+    pad(controls, width() >= 340 ? 10 : 3, 7);
     boolean sh = state.optBoolean("shuffle");
     add(
         controls,
@@ -2376,6 +2485,7 @@ public final class MainActivity extends Ui {
     add(controls, new Space(this), 0, 1, 1);
     playKey = button(R.drawable.v_play, "Putar", INK, 30, 66, this::toggle);
     playKey.setBackground(gradient(0xffe2f6ff, accent, 36));
+    playKey.setElevation(dp(5));
     setPlayIcon(playKey);
     add(controls, playKey, 66, 66);
     add(controls, new Space(this), 0, 1, 1);
@@ -2405,7 +2515,7 @@ public final class MainActivity extends Ui {
     gap(body, 18);
     LinearLayout band = add(body, row(), FULL, 48);
     pad(band, 15, 0);
-    band.setBackground(shape(alpha(accent, 23), 22, alpha(accent, 36)));
+    band.setBackground(glass(24, alpha(accent, 18)));
     add(band, icon(R.drawable.v_text_quote, accent, 20), 20, 20);
     gap(band, 10);
     lyricHint = flex(band, one("Lihat lirik", 13.5f, accent, 7));
@@ -2617,7 +2727,7 @@ public final class MainActivity extends Ui {
     rowEntry(
         body,
         R.drawable.v_disc_3,
-        "Animasi sampul",
+        "Animasi sampul dan kaca",
         state.optBoolean("still") ? "Mati" : "Aktif",
         () -> {
           Core.change("still");
@@ -2668,7 +2778,9 @@ public final class MainActivity extends Ui {
         body,
         R.drawable.v_users,
         "Akun YouTube Music",
-        YtAccount.prefs(this).contains("cookie") ? "Sudah masuk" : "Masuk untuk sinkron",
+        !YtAccount.prefs(this).contains("cookie") ? "Masuk untuk sinkron"
+            : YtAccount.prefs(this).getBoolean("autoImport", false)
+                ? "Sudah masuk · Impor otomatis" : "Sudah masuk · Manual",
         () -> YtAccount.menu(this, () -> draw(true)));
     rowEntry(body, R.drawable.v_users, "Dengar bareng", "Gabung dengan kode teman", this::join);
     rowEntry(
@@ -2703,7 +2815,7 @@ public final class MainActivity extends Ui {
         body,
         text(
             "Pemutar tetap aktif saat kamu berpindah aplikasi atau mengunci layar. Koleksi dan"
-                + " riwayat disimpan di HP. Pencarian online memakai Apple, Deezer, dan Openverse."
+                + " riwayat disimpan di HP. Pencarian online memakai YouTube Music. Sumber tambahan opsional meliputi Apple Music, Deezer, dan Openverse."
                 + " Bila perlu, kata kunci dikirim ke Google untuk saran ejaan. Lirik dan impor"
                 + " tautan hanya diminta saat kamu memilihnya.",
             13,
@@ -2854,6 +2966,8 @@ public final class MainActivity extends Ui {
   void lyrics() {
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     LinearLayout head = header("Lirik", true);
+    add(head, button(R.drawable.v_languages, "Terjemahkan lirik", accent, 22, 44,
+        () -> translationMenu(null)), 44, 44);
     add(
         head,
         button(R.drawable.v_ellipsis, "Pilihan lirik", WHITE, 23, 44, this::lyricMenu),
@@ -2910,7 +3024,10 @@ public final class MainActivity extends Ui {
     for (int i = 0; i < lines.length(); i++) {
       JSONObject line = lines.optJSONObject(i);
       int ms = line.optInt("ms");
-      TextView tx = text(line.optString("text"), 21, ms < 0 ? WHITE : SOFT, 8);
+      String original = line.optString("text");
+      TextView tx = text("", 21, ms < 0 ? WHITE : SOFT, 8);
+      tx.setTag(original);
+      tx.setText(lyricText(original));
       pad(tx, 0, 9);
       if (ms >= 0)
         tap(
@@ -3358,7 +3475,7 @@ public final class MainActivity extends Ui {
     LinearLayout l = sheet("Bagikan lagu");
     option(
         l, R.drawable.v_image, "Buat poster", "Simpan gambar 1080 × 1350", () -> posterOptions(s));
-    option(l, R.drawable.v_users, "Dengar bareng", "Kirim kode posisi ke teman", () -> invite(s));
+    option(l, R.drawable.v_users, "Dengar bareng", "Ruang Wi-Fi atau kode posisi", () -> invite(s));
     option(
         l,
         R.drawable.v_share_2,
@@ -3367,12 +3484,39 @@ public final class MainActivity extends Ui {
         () -> share(s.optString("title") + " — " + s.optString("artist")));
   }
 
+  void roomActions(LinearLayout l) {
+    if (service == null) return;
+    ListeningRoom room = service.listening;
+    if (room.active()) {
+      if (!room.guest) option(l, R.drawable.v_share_2, "Bagikan kode ruang Wi-Fi",
+          "Judul, artis dan posisi akan dibagikan", () -> shareRoom(room.code()));
+      option(l, R.drawable.v_minus, room.guest ? "Keluar dari ruang" : "Tutup ruang",
+          "Lanjutkan pemutaran sendiri", room::leave);
+    } else {
+      option(l, R.drawable.v_users, "Buat ruang Wi-Fi",
+          "Bagikan judul, artis dan posisi secara langsung. Teman perlu lagu yang sama di HP.",
+          () -> {
+            if (service == null || !service.playing) { toast("Putar lagu dahulu."); return; }
+            room.start(null, code -> {
+              if (!isDestroyed() && !isFinishing()) shareRoom(code);
+            });
+          });
+    }
+  }
+
+  void shareRoom(String code) {
+    if (!code.isEmpty()) share("Bluesic · Gabung di Wi-Fi yang sama lewat Koleksi → + → Gabung dengar bareng\n" + code);
+  }
+
   void invite(JSONObject s) {
+    if (service != null && service.listening.active()) { join(); return; }
     if (service == null || !service.playing || !currentId.equals(Core.id(s))) {
       toast("Putar lagunya terlebih dahulu.");
       return;
     }
     LinearLayout l = sheet("Dengar bareng");
+    roomActions(l);
+    section(l, "Sinkron sekali dengan BLU3", null, null);
     block(
         l,
         text(
@@ -3410,17 +3554,26 @@ public final class MainActivity extends Ui {
 
   void join(String initial) {
     LinearLayout l = sheet("Gabung dengar bareng");
-    EditText code = add(l, input("Tempel kode BLU3-…", initial), FULL, 52);
+    roomActions(l);
+    if (service != null && service.listening.active()) return;
+    block(l, text("BLU4 mengikuti host di Wi-Fi yang sama. BLU3 hanya menyamakan posisi sekali.", 13, SOFT, 5));
+    EditText code = add(l, input("Tempel kode BLU4 atau BLU3", initial), FULL, 52);
     code.setFilters(new InputFilter[] {new InputFilter.LengthFilter(4096)});
     gap(l, 14);
     add(
         l,
         pill(
             R.drawable.v_play,
-            "Ikuti posisi lagu",
+            "Gabung",
             true,
             () -> {
               try {
+                if (code.getText().toString().contains("BLU4-")) {
+                  if (service == null) { toast("Pemutar belum siap."); return; }
+                  service.listening.start(code.getText().toString(), ignored -> {});
+                  closeSheet();
+                  return;
+                }
                 JSONObject data = PlaylistIO.readInvite(code.getText().toString());
                 JSONArray ids =
                     Core.run("matchLocal", "items", new JSONArray().put(data)).getJSONArray("ids");
@@ -3556,27 +3709,66 @@ public final class MainActivity extends Ui {
     translate(line);
   }
 
-  void translate(String line) {
-    LinearLayout l = sheet("Terjemahkan baris");
-    block(l, text(line, 17, WHITE, 7));
-    option(
-        l,
-        R.drawable.v_languages,
-        "Terjemahkan ke Indonesia",
-        "Kirim baris ini ke Google Translate",
-        () ->
-            external(
-                "https://translate.google.com/?sl=auto&tl=id&op=translate&text="
-                    + Uri.encode(line)));
-    option(
-        l,
-        R.drawable.v_languages,
-        "Terjemahkan ke Inggris",
-        "Kirim baris ini ke Google Translate",
-        () ->
-            external(
-                "https://translate.google.com/?sl=auto&tl=en&op=translate&text="
-                    + Uri.encode(line)));
+  CharSequence lyricText(String original) {
+    String result = currentId.equals(translatedId) ? translations.get(original) : null;
+    if (result == null || result.isEmpty()) return original;
+    SpannableString text = new SpannableString(original + "\n" + result);
+    text.setSpan(new android.text.style.RelativeSizeSpan(.75f), original.length()+1,
+        text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    return text;
+  }
+
+  void translate(String line) { translationMenu(line); }
+
+  void translationMenu(String line) {
+    String id = currentId;
+    LinearLayout l = sheet(line == null ? "Terjemahkan lirik" : "Terjemahkan baris");
+    if (line != null) block(l, text(line, 17, WHITE, 7));
+    String note = (line == null ? "Kirim semua baris" : "Kirim satu baris") + " ke Google Translate";
+    option(l, R.drawable.v_languages, "Bahasa Indonesia", note, () -> translateLyrics(id, line, "id"));
+    option(l, R.drawable.v_languages, "Bahasa Inggris", note, () -> translateLyrics(id, line, "en"));
+    option(l, R.drawable.v_minus, "Tampilkan lirik asli", "Batalkan terjemahan", () -> {
+      translatedId = "";
+      translations = Collections.emptyMap();
+      draw(true);
+    });
+  }
+
+  void translateLyrics(String id, String line, String lang) {
+    if (!id.equals(currentId) || lyricList == null) return;
+    ArrayList<String> lines = new ArrayList<>();
+    if (line != null) lines.add(line);
+    else for (int i = 0; i < lyricList.getChildCount(); i++)
+      lines.add((String)lyricList.getChildAt(i).getTag());
+    int job = ++translationJob;
+    toast("Menerjemahkan…");
+    MediaFiles.NETWORK.execute(() -> {
+      try {
+        Map<String,String> result = LyricTranslation.translate(lines, batch -> {
+          if (job != translationJob) throw new InterruptedException();
+          return LyricTranslation.request(batch, lang);
+        });
+        main.post(() -> {
+          if (job != translationJob || !id.equals(currentId)) return;
+          if (line != null && translatedId.equals(id)) {
+            Map<String,String> combined = new HashMap<>(translations);
+            combined.putAll(result);
+            translations = combined;
+          } else translations = result;
+          translatedId = id;
+          for (int i = 0; i < lyricList.getChildCount(); i++) {
+            TextView view = (TextView)lyricList.getChildAt(i);
+            view.setText(lyricText((String)view.getTag()));
+          }
+          lastLine = -2;
+          progress();
+        });
+      } catch (Exception e) {
+        main.post(() -> {
+          if (job == translationJob) toast("Terjemahan gagal. Coba lagi atau tahan satu baris.");
+        });
+      }
+    });
   }
 
   void audioOptions(LinearLayout l) {
@@ -3854,7 +4046,7 @@ public final class MainActivity extends Ui {
     if (data == null || data.length() > 4096) return;
     String value = data.trim();
     if (value.startsWith("bluesic://playlist?data=")) acceptQr(Core.run("readQr", "data", value));
-    else if (value.contains("BLU3-")) join(value);
+    else if (value.contains("BLU3-") || value.contains("BLU4-")) join(value);
     else if (PlaylistIO.metadata(value) != null) importDialog(value);
     else if (Streams.valid(value)) streamDialog(value);
     else toast("Pilih kode Bluesic, file audio HTTPS, atau playlist publik yang didukung.");

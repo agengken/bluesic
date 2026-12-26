@@ -22,6 +22,32 @@ fn video(id: &str) -> &str {
 }
 
 impl Engine {
+    // Local titles can be edited. Only the remote ID identifies a linked playlist.
+    pub(crate) fn bind_playlist(&mut self, title: &str, remote: &str, created: bool) -> Value {
+        if remote.is_empty() || title.is_empty() {
+            return json!({"error":"ID atau judul playlist kosong"});
+        }
+        if let Some((name, _)) = self.saved.playlist_ids.iter().find(|(_, id)| *id == remote) {
+            return json!({"name":name});
+        }
+        let mut name = title.chars().take(50).collect::<String>();
+        if created {
+            if !self.saved.lists.contains_key(title) || self.saved.playlist_ids.contains_key(title) {
+                return json!({"error":"Playlist lokal berubah"});
+            }
+        } else {
+            let mut n = 2;
+            while self.saved.lists.keys().any(|x| x.to_lowercase() == name.to_lowercase()) {
+                let suffix = format!(" ({n})");
+                name = title.chars().take(50 - suffix.len()).collect::<String>() + &suffix;
+                n += 1;
+            }
+            self.saved.lists.insert(name.clone(), vec![]);
+        }
+        self.saved.playlist_ids.insert(name.clone(), remote.to_owned());
+        json!({"name":name})
+    }
+
     /// Gabungkan lagu dari akun ke favorit (nama kosong) atau playlist. Hanya menambah.
     pub(crate) fn sync_import(&mut self, a: &Value) {
         let name = text(a, "name").to_owned();
@@ -95,6 +121,21 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_identity_survives_rename_and_reload() {
+        let mut e = Engine::default();
+        e.dispatch(json!({"op":"create","name":"Mix"}));
+        assert_eq!(e.bind_playlist("Mix", "PL1", false)["name"], "Mix (2)");
+        assert_eq!(e.bind_playlist("Mix", "PL2", false)["name"], "Mix (3)");
+        e.dispatch(json!({"op":"rename","old":"Mix (2)","name":"Rock"}));
+        e.saved = serde_json::from_str(&serde_json::to_string(&e.saved).unwrap()).unwrap();
+        assert_eq!(e.bind_playlist("Jazz", "PL1", false)["name"], "Rock");
+        assert_eq!(e.bind_playlist("Mix", "PL3", true)["name"], "Mix");
+        e.dispatch(json!({"op":"delete","name":"Rock"}));
+        assert_eq!(e.bind_playlist("Jazz", "PL1", false)["name"], "Jazz");
+        assert_eq!(e.saved.playlist_ids.len(), 3);
+    }
 
     #[test]
     fn sync_import_merges_without_duplicates() {

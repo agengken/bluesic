@@ -53,6 +53,7 @@ impl Track {
 struct Store {
     favorites: Vec<String>,
     lists: BTreeMap<String, Vec<String>>,
+    playlist_ids: BTreeMap<String, String>,
     recent: Vec<String>,
     videos: HashMap<String, Track>,
     counts: HashMap<String, u64>,
@@ -227,7 +228,7 @@ impl Engine {
         let lists: Vec<_> = s
             .lists
             .iter()
-            .map(|(k, v)| json!({"name":k,"size":v.len()}))
+            .map(|(k, v)| json!({"name":k,"size":v.len(),"playlistId":s.playlist_ids.get(k)}))
             .collect();
         json!({"count":self.library.len(),"fav":s.favorites.len(),"lists":lists,"history":s.history,
             "plays":s.counts.values().sum::<u64>(),"streak":streak,"today":s.days.get(&day).copied().unwrap_or(0),
@@ -299,6 +300,7 @@ impl Engine {
         match op {
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
+            "bindPlaylist" => return self.bind_playlist(name, id, a["created"] == true),
             "syncImport" => self.sync_import(&a),
             "keepOnline" => {
                 if online::is(id) && self.tracks.contains_key(id) {
@@ -637,6 +639,9 @@ impl Engine {
                     return json!({"error":"Nama itu sudah dipakai."});
                 }
                 let mut v = if op == "rename" {
+                    if let Some(remote) = self.saved.playlist_ids.remove(old) {
+                        self.saved.playlist_ids.insert(name.to_owned(), remote);
+                    }
                     self.saved.lists.remove(old).unwrap_or_default()
                 } else {
                     vec![]
@@ -665,6 +670,7 @@ impl Engine {
                 self.prune();
             }
             "delete" => {
+                self.saved.playlist_ids.remove(name);
                 self.saved.lists.remove(name);
                 self.prune();
             }

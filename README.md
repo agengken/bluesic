@@ -1,5 +1,7 @@
 # Bluesic 3.1
 
+**Revisi lima fitur** · Baca [panduan fitur dan pengujian](PANDUAN.md) sebelum memakai proyek.
+
 Pemutar musik Android dengan mesin Rust dan antarmuka Android native. Cocok untuk Android 8.0 atau lebih baru, dengan prosesor ARM64, ARMv7, atau x86-64. Identitas aplikasi adalah `id.bluesic`. Versi ini menggunakan kunci yang sama dengan APK Bluesic 2.0 atau 3.0 yang dibagikan sebelumnya.
 
 ## Pasang dari HP
@@ -31,7 +33,7 @@ Pilih **Perbarui** atau **Instal** di pemasang Android. Jika perlu, izinkan pema
 2. Ketuk lagu untuk menampilkan sampul, garis waktu dan kontrol pemutar. Geser sampul ke kanan atau kiri untuk berpindah lagu. Ketuk panah bawah untuk kembali menjelajah sambil mendengarkan.
 3. Tekan Home atau kunci layar. Layanan media mempertahankan pemutaran dan menyediakan kontrol di notifikasi, layar kunci, serta perangkat Bluetooth yang kompatibel. Memaksa aplikasi berhenti akan menghentikan musik. Jika HP membatasi pemutaran, periksa izin latar belakang dan penghemat baterai untuk Bluesic.
 4. **Cari → Di HP** memeriksa judul, nama file, artis dan album. Pencarian Rust memprioritaskan ejaan tepat, lalu mencocokkan huruf yang tertukar, berubah, kurang atau berlebih. Toleransi satu huruf untuk kata sepanjang 4–7 karakter, dua untuk 8–14, hingga tiga untuk kata yang lebih panjang. Contoh yang bisa kamu coba adalah mengetik “pujanigsih” untuk “Pujaningsih”. Untuk memutar audio dari video milikmu, pilih MP4 lewat pemilih file di Koleksi. Pencarian tidak memindai galeri video otomatis.
-   **Cari → Online** juga menampilkan hasil di HP. Setelah menekan ikon pencarian, Bluesic mencari judul dan artis di Apple Music serta Deezer, dan audio terbuka di Openverse. Bila perlu, saran ejaan dicari melalui Google dan katalog akan dicari lagi memakai ejaan terdekat. Hasil bergantung pada ketersediaan penyedia. Ketuk judul untuk memilih file lokal atau membuka layanan resmi. Audio terbuka yang didukung, file lokal dan tautan audio langsung bisa diputar di Bluesic. Hasil katalog komersial tidak memberi hak streaming maupun unduhan dalam aplikasi.
+   **Cari → Online** lalu tekan Cari untuk mencari di YouTube Music. Ketuk hasil untuk memutar atau tahan untuk membuka menu. **Cari di sumber lain** menampilkan hasil lokal, judul dari Apple Music dan Deezer, serta audio dari Openverse. Ketuk judul katalog untuk memilih file lokal atau membuka layanan resmi.
 5. Untuk memakai sumber sendiri, ketuk **Koleksi → + → Tautan audio HTTPS**. Gunakan tautan langsung ke file MP3, M4A, AAC, WAV, OGG, OPUS, atau FLAC yang boleh kamu putar. Gunakan alamat tanpa kata sandi atau token. Dukungan format mengikuti perangkat.
 6. Di menu lagu online pilih **Simpan offline** untuk menyimpan salinan yang boleh diunduh. Periksa sumber dan lisensi sebelum menyimpan. Hasil muncul di **Koleksi → Unduhan** setelah selesai. Unduhan bisa hilang jika data aplikasi dihapus. APK tidak menyertakan rekaman musik bawaan.
 
@@ -41,12 +43,12 @@ Pilih **Perbarui** atau **Instal** di pemasang Android. Jika perlu, izinkan pema
 - Menu tiga titik bisa menyimpan favorit, menambahkan lagu ke playlist, serta mengatur lagu berikutnya. Tekan lama di **Antrean** untuk memindahkan lagu. Antrean terakhir disimpan hingga 600 entri di sekitar lagu aktif. Untuk melanjutkan, ketuk tombol putar di pemutar mini. Posisi terakhir dicatat secara berkala ketika musik diputar.
 - **Suara** memuat lima pilihan EQ, kecepatan, mode cepat, pelan dengan gema, Nightcore, Lo-fi, stereo 8D dan konser. Transisi mendukung pemutaran biasa, sambungan tanpa jeda dan crossfade 2, 4 atau 7 detik. Hasil bergantung pada format, waktu penyanggaan, efek Android dan keluaran audio. Kompresor volume tersedia mulai Android 9 jika perangkat mendukungnya. Ini bukan analisis loudness setiap file.
 - **Timer** menjeda musik otomatis. Untuk alarm, buka menu lagu lokal dan pilih **Alarm musik**, lalu periksa waktu serta nada di aplikasi Jam. Sebagian aplikasi Jam mengabaikan nada dari aplikasi lain.
-- Ketuk sampul untuk membuka lirik. Pilih LRC atau TXT UTF-8 sampai 180 KB, atau cari versi di LRCLIB. LRC standar memberi penanda per baris, sedangkan Enhanced LRC dengan penanda waktu tiap kata mendukung sorotan kata. Ketuk baris untuk melompat ke bagiannya atau tahan untuk mengirim baris terpilih ke Google Translate.
+- Ketuk sampul untuk membuka lirik. Pilih LRC atau TXT UTF-8 sampai 180 KB, atau cari versi di LRCLIB. LRC standar memberi penanda per baris, sedangkan Enhanced LRC dengan penanda waktu tiap kata mendukung sorotan kata. Ketuk baris untuk melompat ke bagiannya atau tahan untuk menerjemahkan satu baris. Ikon bahasa menerjemahkan seluruh lirik ke Indonesia atau Inggris di dalam pemutar melalui Google Translate.
 - Aktifkan **Pengaturan → Lirik di layar kunci** untuk menampilkan baris aktif melalui informasi media. Tampilan final mengikuti sistem HP. Pemutar mini juga bisa menampilkan lirik.
 - **Pengaturan** memuat lima tema, tiga pilihan ikon peluncur, tiga jenis huruf, animasi dan warna sampul. Perubahan ikon mungkin memindahkan pintasan di beberapa HP. Widget dapat ditambahkan dari layar utama Android.
 - Ikon gelombang di **Cari** menawarkan pintasan pengenalan lagu lewat layanan yang kompatibel di HP. Bluesic tidak merekam mikrofon sendiri.
 - Pilih **Bagikan → Buat poster** untuk menyimpan gambar PNG 1080 × 1350 dari sampul atau foto pilihanmu. Pemisahan latar bekerja berdasarkan warna tepi foto. Gunakan latar polos. Jika pemisahan gagal, foto dipotong melingkar.
-- **Dengar bareng** berbagi kode posisi berisi judul, artis dan waktu mulai. Penerima perlu memiliki rekaman yang sama dan jam HP yang sesuai. Gunakan kecepatan normal dan masukkan kode melalui **Koleksi → + → Gabung dengar bareng**. Ini menyelaraskan posisi saat bergabung. Jeda, seek dan perubahan lagu sesudah itu tetap mandiri.
+- **Dengar bareng** mendukung kode BLU4 untuk mengikuti host lewat Wi-Fi lokal. Kode BLU3 lama hanya menyamakan posisi sekali. Lihat [panduan ruang](PANDUAN.md).
 
 ## Playlist dan komputer
 
@@ -56,13 +58,14 @@ Untuk memindahkan daftar, buka menu playlist dan pilih **Kirim dengan QR** atau 
 
 ## Batasan dan privasi
 
-- Aplikasi tidak memiliki login, sinkronisasi akun otomatis YouTube Music atau Spotify, katalog streaming berlangganan, Canvas dari layanan komersial, ruang mendengarkan langsung, atau sinkronisasi komputer terus-menerus. Tidak ada pemutar video tertanam. Tautan video yang tersimpan dari versi lama dapat dibuka terpisah di aplikasi asal.
-- File dan riwayat ada di HP. Pencarian online mengirim kata kunci ke Openverse, Apple dan Deezer, serta ke Google bila perlu saran ejaan. Gunakan Di HP untuk pencarian lokal. Pemutaran atau unduhan online menghubungi penyedia audio. Pencarian lirik, terjemahan, dan impor tautan menghubungi layanan yang dipilih. Pengguna memilih sendiri data yang dibagikan melalui poster, QR, CSV, atau kode posisi.
-- Folder sumber berisi kode dan aset untuk pengembangan. APK 3.1 dikompilasi dan ditandatangani tanpa menjalankan uji pemakaian pada HP atau emulator untuk rilis ini.
+- **Pengaturan → Akun YouTube Music** menyediakan login opsional lewat WebView. Sesi disimpan di preferensi aplikasi. Pilih impor manual, impor otomatis saat aplikasi aktif kembali (jeda minimal dua menit), atau sinkron dua arah sekali dengan konfirmasi. Playlist terhubung berdasarkan ID YouTube. Nama sama dipisahkan dan diberi akhiran angka. Lagu yang dihapus bisa muncul kembali. Keluar tidak menghapus koleksi HP. Login dan akses API tidak resmi bisa berhenti bekerja.
+- Belum ada login Spotify, Canvas komersial atau ruang dengar lintas internet. Video dipilih dari HP dan ruang langsung memakai Wi-Fi lokal.
+- File dan riwayat ada di HP. Pencarian online mengirim kata kunci ke YouTube Music. Pencarian tambahan menghubungi Openverse, Apple dan Deezer, serta Google bila perlu saran ejaan. Gunakan Di HP untuk pencarian lokal. Pemutaran atau unduhan online menghubungi penyedia audio. Pencarian lirik, terjemahan, dan impor tautan menghubungi layanan yang dipilih. Pengguna memilih sendiri data yang dibagikan melalui poster, QR, CSV, atau kode posisi.
+- Revisi sumber ini belum dibangun menjadi APK atau diuji di perangkat. Petunjuk pemasangan APK 3.1 di atas merujuk ke rilis lama.
 
 ## Membagikan APK
 
-Unggah **Bluesic-3.1.apk** ke tempat berbagi file milikmu dan kirim tautan unduh. Kamu bisa memakai Drive dengan akses lihat melalui tautan, atau GitHub Releases. Bagikan juga nilai SHA-256 agar penerima dapat memeriksa unduhan. APK belum dipublikasikan otomatis ke layanan mana pun. Untuk mengelola rilis mandiri jangka panjang, siapkan kunci rilis yang kamu simpan sendiri dan gunakan konsisten. Paket dari kunci berbeda perlu ID terpisah agar dapat dipasang berdampingan. Jangan memasukkan kunci rilis ke repositori.
+Unggah **Bluesic-3.1.apk** ke tempat berbagi file milikmu dan kirim tautan unduh. Kamu bisa memakai Drive dengan akses lihat melalui tautan, atau GitHub Releases. Bagikan juga nilai SHA-256 agar penerima dapat memeriksa unduhan. Workflow di repositori menerbitkan build debug ke GitHub Releases. Untuk mengelola rilis mandiri jangka panjang, siapkan kunci rilis yang kamu simpan sendiri dan gunakan konsisten. Paket dari kunci berbeda perlu ID terpisah agar dapat dipasang berdampingan. Jangan memasukkan kunci rilis ke repositori.
 
 ## Struktur
 
@@ -80,13 +83,13 @@ Unggah **Bluesic-3.1.apk** ke tempat berbagi file milikmu dan kirim tautan unduh
 
 ## Kompilasi ulang
 
-Pengguna APK bisa melewati bagian ini. Proyek memakai Rust 1.90, Android NDK r28c, Android SDK 34, Gradle 8.7 dan JDK 17. Kode antarmuka memakai API Android melalui Java. Aplikasi tidak memerlukan WebView, server lokal, Chaquopy atau Python.
+Pengguna APK bisa melewati bagian ini. Proyek memakai Rust 1.90, Android NDK r28c, Android SDK 34, Gradle 8.13 dan JDK 17. Kode antarmuka memakai API Android melalui Java. Login opsional menggunakan WebView.
 
 ### GitHub Actions dari HP
 
 Jika ingin menyunting kode lewat HP, unggah isi folder proyek ke akar repositori milikmu. Pastikan folder tersembunyi `.github` ikut tersimpan. Buka **Actions → Build Bluesic → Run workflow**. Alur juga berjalan saat kamu melakukan push. Proses ini mengompilasi Rust untuk ARM64, ARMv7, dan x86-64.
 
-- **Bluesic-dev** berisi APK uji yang dapat dipasang setelah mengekstrak arsip hasil build. ID-nya `id.bluesic.dev`. Kunci debug runner dapat berubah antar-build.
+- **Bluesic-dev** berisi APK uji yang dapat dipasang setelah mengekstrak arsip hasil build. ID-nya `id.bluesic.dev`. Workflow memerlukan secret DEBUG_KEYSTORE berisi keystore debug dalam Base64 dan menerbitkan APK debug ke GitHub Releases.
 - **Bluesic-unsigned** adalah keluaran untuk ditandatangani sendiri. Jangan pasang APK unsigned langsung. Simpan kunci rilis pribadi di luar repositori. Gunakan kunci yang sama setiap kali menerbitkan pembaruan. Kunci pribadi APK terlampir tidak disertakan dalam kode sumber.
 
 ### Linux x86-64 atau runner CI

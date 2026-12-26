@@ -16,6 +16,8 @@ public final class PlayerService extends Service {
   static final String CHANNEL = "music";
   final Handler handler = new Handler(Looper.getMainLooper());
 
+  final ListeningRoom listening = new ListeningRoom(this);
+
   final class LocalBinder extends Binder {
     PlayerService service() {
       return PlayerService.this;
@@ -177,7 +179,8 @@ public final class PlayerService extends Service {
     p.setOnCompletionListener(
         mp -> {
           if (mp == audio && ready && playing) {
-            if (primed && ahead != null && (chained || blending)) promote();
+            if (listening.guest) hold(true);
+            else if (primed && ahead != null && (chained || blending)) promote();
             else skip("end");
           } else if (mp == ahead && blending) cancelNext();
         });
@@ -297,7 +300,7 @@ public final class PlayerService extends Service {
     int nextDelay = pan ? 70 : 650;
     if (!playing || !ready || audio == null) return nextDelay;
     int duration = length(), pos = position(), remaining = duration - pos;
-    if (fade >= 0
+    if (!listening.guest && fade >= 0
         && duration > 1000
         && remaining > 0
         && remaining <= (int) (speed * (fade + 8500))) {
@@ -352,7 +355,7 @@ public final class PlayerService extends Service {
       };
   final Runnable shutdown =
       () -> {
-        if (!playing && !pending) {
+        if (!playing && !pending && !listening.active()) {
           stopForeground(STOP_FOREGROUND_REMOVE);
           foreground = false;
           stopSelf();
@@ -415,6 +418,7 @@ public final class PlayerService extends Service {
                   } else {
                     boolean shouldResume =
                         (playing || pending) && change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT;
+                    if (listening.guest) listening.leave();
                     hold(!shouldResume);
                     resumeOnFocus = shouldResume;
                   }
@@ -499,6 +503,8 @@ public final class PlayerService extends Service {
   }
 
   void stopPlayer() {
+    listening.leave();
+    ytToken++;
     checkpoint();
     discard();
     manager.abandonAudioFocusRequest(focus);
@@ -531,6 +537,7 @@ public final class PlayerService extends Service {
   }
 
   void start(JSONObject s) {
+    if (listening.guest) listening.leave();
     startAt(s, 0);
   }
 
@@ -680,6 +687,7 @@ public final class PlayerService extends Service {
   }
 
   void skip(String action) {
+    if (listening.guest) listening.leave();
     JSONObject result = Core.change(action);
     if (result.has("play")) {
       start(result.optJSONObject("play"));
@@ -812,6 +820,7 @@ public final class PlayerService extends Service {
   }
 
   void pause() {
+    if (listening.guest) listening.leave();
     hold(true);
   }
 

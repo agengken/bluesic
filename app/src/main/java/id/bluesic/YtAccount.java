@@ -19,6 +19,7 @@ import org.json.*;
  * Metrolist/Auralys, GPL-3.0). Hanya menambah, tidak pernah menghapus.
  */
 final class YtAccount {
+  static final int LOGIN = 701;
   private static final String ORIGIN = "https://music.youtube.com";
   private static final java.util.concurrent.ExecutorService IO =
       java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -28,44 +29,71 @@ final class YtAccount {
     return c.getSharedPreferences("ytm", 0);
   }
 
-  /** Sekali saja saat aplikasi pertama dibuka. */
-  static void first(Activity a) {
-    if (prefs(a).getBoolean("asked", false) || prefs(a).contains("cookie")) return;
-    prefs(a).edit().putBoolean("asked", true).apply();
-    a.startActivity(new Intent(a, LoginActivity.class));
+  private static volatile int session;
+  private static int running = -1;
+  // Only the single IO worker reads or sets this value.
+  private static int workerSession;
+
+  private static void checkSession() throws InterruptedException {
+    if (session != workerSession) throw new InterruptedException();
   }
 
   static void menu(Activity a, Runnable refresh) {
     if (!prefs(a).contains("cookie")) {
-      a.startActivity(new Intent(a, LoginActivity.class));
+      a.startActivityForResult(new Intent(a, LoginActivity.class), LOGIN);
       return;
     }
+    boolean automatic = prefs(a).getBoolean("autoImport", false);
     new AlertDialog.Builder(a)
         .setTitle("Akun YouTube Music")
         .setItems(
-            new String[] {"Sinkron sekarang (dua arah)", "Keluar"},
+            new String[] {
+              "Impor favorit dan playlist ke HP",
+              "Sinkron dua arah sekali…",
+              automatic ? "Matikan impor otomatis" : "Aktifkan impor otomatis",
+              "Keluar"
+            },
             (d, which) -> {
-              if (which == 0) {
-                prefs(a).edit().putBoolean("auto", true).apply();
-                start(a, refresh, true);
+              if (which == 0) start(a, refresh, true, false);
+              else if (which == 1) {
+                new AlertDialog.Builder(a)
+                    .setTitle("Tambahkan lagu ke akun juga?")
+                    .setMessage("Favorit dan playlist YouTube dari HP ini bisa ditambahkan ke akun, "
+                        + "termasuk koleksi dari akun sebelumnya. Playlist ditautkan lewat ID. Nama yang sama "
+                        + "tetap terpisah. Penghapusan tidak ikut disinkronkan.")
+                    .setNegativeButton("Batal", null)
+                    .setPositiveButton("Sinkron sekali", (dialog, button) -> start(a, refresh, true, true))
+                    .show();
+              } else if (which == 2) {
+                prefs(a).edit().putBoolean("autoImport", !automatic).apply();
+                if (!automatic) start(a, refresh, true, false);
+                else refresh.run();
               } else {
-                prefs(a).edit().clear().putBoolean("asked", true).apply();
+                session++;
+                last = 0;
+                prefs(a).edit().clear().apply();
                 android.webkit.CookieManager.getInstance().removeAllCookies(null);
+                refresh.run();
               }
             })
         .show();
   }
 
-  /** Otomatis saat aplikasi dibuka atau ditutup, setelah pernah sinkron sekali. */
   static void auto(Activity a, Runnable refresh) {
-    if (!prefs(a).getBoolean("auto", false)) return;
+    if (!prefs(a).getBoolean("autoImport", false)) return;
     if (System.currentTimeMillis() - last < 120000) return;
-    start(a, refresh, false);
+    start(a, refresh, false, false);
   }
 
-  private static void start(Activity a, Runnable refresh, boolean loud) {
+  private static void start(Activity a, Runnable refresh, boolean loud, boolean upload) {
     String cookie = prefs(a).getString("cookie", null);
     if (cookie == null) return;
+    int current = session;
+    if (running == current) {
+      if (loud) Toast.makeText(a, "Tunggu sinkronisasi selesai.", Toast.LENGTH_SHORT).show();
+      return;
+    }
+    running = current;
     last = System.currentTimeMillis();
     Context c = a.getApplicationContext();
     if (loud) Toast.makeText(c, "Sinkron berjalan...", Toast.LENGTH_SHORT).show();
@@ -73,7 +101,9 @@ final class YtAccount {
         () -> {
           String message;
           try {
-            int failed = sync(cookie);
+            workerSession = current;
+            checkSession();
+            int failed = sync(cookie, upload);
             message = failed == 0 ? "Sinkron selesai" : "Sinkron selesai, " + failed + " gagal";
           } catch (Exception e) {
             message = "Sinkron gagal: " + e.getMessage();
@@ -81,19 +111,22 @@ final class YtAccount {
           String text = message;
           a.runOnUiThread(
               () -> {
+                if (session != current) return;
+                running = -1;
                 if (loud) Toast.makeText(c, text, Toast.LENGTH_LONG).show();
                 if (!a.isDestroyed()) refresh.run();
               });
         });
   }
 
-  private static int sync(String cookie) throws Exception {
+  private static int sync(String cookie, boolean upload) throws Exception {
     int failed = 0;
 
     // Favorit
     JSONArray liked = songs(cookie, "VLLM");
     Set<String> remote = ids(liked);
-    List<String> local = local("fav", "");
+    checkSession();
+    List<String> local = upload ? local("fav", "") : new ArrayList<>();
     Core.change("syncImport", "name", "", "items", liked);
     Collections.reverse(local); // yang terbaru disukai paling akhir
     for (String id : local) {
@@ -105,41 +138,57 @@ final class YtAccount {
       }
     }
 
-    // Playlist, dicocokkan lewat nama
     Map<String, String> playlists = playlists(cookie);
     List<String> names = new ArrayList<>();
     JSONArray lists = Core.state().optJSONArray("lists");
-    for (int i = 0; lists != null && i < lists.length(); i++)
-      names.add(lists.getJSONObject(i).getString("name"));
+    for (int i = 0; lists != null && i < lists.length(); i++) {
+      JSONObject list = lists.getJSONObject(i);
+      String name = list.getString("name");
+      // Never export a linked list absent from this account or an ambiguous legacy title.
+      if (list.isNull("playlistId")
+          && playlists.values().stream().noneMatch(name::equalsIgnoreCase)) names.add(name);
+    }
 
     for (Map.Entry<String, String> p : playlists.entrySet()) {
-      String name = p.getKey();
+      String remoteId = p.getKey();
       try {
-        JSONArray rows = songs(cookie, "VL" + p.getValue());
+        JSONArray rows = songs(cookie, "VL" + remoteId);
         Set<String> there = ids(rows);
-        List<String> here = names.contains(name) ? local("list", name) : new ArrayList<>();
-        Core.change("syncImport", "name", name, "items", rows);
+        checkSession();
+        List<String> here;
+        synchronized (Core.class) {
+          String name = Core.change("bindPlaylist", "name", p.getValue(), "id", remoteId)
+              .getString("name");
+          Core.change("syncImport", "name", name, "items", rows);
+          here = upload ? local("list", name) : Collections.emptyList();
+        }
         for (String id : here) {
-          if (there.contains(video(id))) continue;
+          if (!there.add(video(id))) continue;
           JSONObject action =
               Core.obj("action", "ACTION_ADD_VIDEO", "addedVideoId", video(id));
           post(
               cookie,
               "browse/edit_playlist",
-              Core.obj("playlistId", p.getValue(), "actions", new JSONArray().put(action)));
+              Core.obj("playlistId", remoteId, "actions", new JSONArray().put(action)));
         }
       } catch (IOException e) {
         failed++;
       }
     }
 
+    if (!upload) return failed;
     for (String name : names) {
-      if (playlists.containsKey(name)) continue;
+
       JSONArray videos = new JSONArray();
       for (String id : local("list", name)) videos.put(video(id));
       if (videos.length() == 0) continue;
       try {
-        post(cookie, "playlist/create", Core.obj("title", name, "videoIds", videos));
+        JSONObject created = post(cookie, "playlist/create",
+            Core.obj("title", name, "privacyStatus", "PRIVATE", "videoIds", videos));
+        checkSession();
+        String id = created.optString("playlistId");
+        if (id.isEmpty() || Core.change("bindPlaylist", "id", id, "name", name,
+            "created", true).has("error")) failed++;
       } catch (IOException e) {
         failed++;
       }
@@ -175,7 +224,7 @@ final class YtAccount {
     return out;
   }
 
-  /** Nama playlist (maks. 50 huruf, batas Bluesic) ke ID playlist. */
+  /** ID playlist ke judul. Dua playlist boleh memiliki judul sama. */
   private static Map<String, String> playlists(String cookie) throws Exception {
     Map<String, String> out = new LinkedHashMap<>();
     for (JSONObject page : pages(cookie, "FEmusic_liked_playlists"))
@@ -185,8 +234,8 @@ final class YtAccount {
         String id = target.get(0).optString("browseId");
         if (!id.startsWith("VL") || id.equals("VLLM") || id.equals("VLSE")) continue;
         String name = text(item.optJSONObject("title")).trim();
-        if (name.length() > 50) name = name.substring(0, 50).trim();
-        if (!name.isEmpty()) out.put(name, id.substring(2));
+
+        if (!name.isEmpty()) out.put(id.substring(2), name);
       }
     return out;
   }
@@ -198,7 +247,9 @@ final class YtAccount {
         JSONObject data = item.optJSONObject("playlistItemData");
         JSONArray columns = item.optJSONArray("flexColumns");
         if (data == null || columns == null) continue;
-        String url = "https://www.youtube.com/watch?v=" + data.optString("videoId");
+        String videoId = data.optString("videoId");
+        if (!videoId.matches("[a-zA-Z0-9_-]{11}")) continue;
+        String url = "https://www.youtube.com/watch?v=" + videoId;
         List<String> texts = new ArrayList<>();
         for (int i = 0; i < 2; i++) {
           List<JSONObject> t =
@@ -282,6 +333,7 @@ final class YtAccount {
   }
 
   private static JSONObject post(String cookie, String path, JSONObject body) throws Exception {
+    checkSession();
     String sapisid = null;
     for (String part : cookie.split(";\\s*"))
       if (part.startsWith("SAPISID=")) sapisid = part.substring(8);
@@ -312,6 +364,7 @@ final class YtAccount {
                         + "prettyPrint=false")
                 .openConnection();
     try {
+      c.setInstanceFollowRedirects(false);
       c.setRequestMethod("POST");
       c.setDoOutput(true);
       c.setConnectTimeout(20000);
