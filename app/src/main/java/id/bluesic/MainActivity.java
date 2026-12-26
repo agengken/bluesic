@@ -360,8 +360,14 @@ public final class MainActivity extends Ui {
     progress();
   }
 
+  private int lyricRevision;
+
   void onSignal() {
     if (!active || isDestroyed()) return;
+    if (page("lyrics") && service != null && lyricRevision != service.lyricRevision) {
+      draw(false);
+      return;
+    }
     if (!currentId.equals(Core.id(Core.state().optJSONObject("track")))) {
       draw(false);
       return;
@@ -618,6 +624,14 @@ public final class MainActivity extends Ui {
     rowEntry(l, R.drawable.v_radio, "BlueFlow · Smart Autoplay",
         experience().getBoolean("flow",true) ? "Lanjutkan dengan lagu serupa" : "Mati",
         () -> toggleFeature("flow"));
+    rowEntry(l, R.drawable.v_text_quote, "Lirik otomatis",
+        experience().getBoolean("autoLyrics",true)
+            ? "Aktif · YouTube Music dan LRCLIB, termasuk judul dan artis lagu lokal"
+            : "Mati · Ketuk untuk mencari otomatis", () -> {
+          experience().edit().putBoolean("autoLyrics", !experience().getBoolean("autoLyrics",true)).apply();
+          if (service != null) service.refreshLyrics();
+          draw(true);
+        });
     rowEntry(l, R.drawable.v_audio_waveform, "Gelombang progres",
         experience().getBoolean("wave",true) ? "Aktif" : "Mati", () -> toggleFeature("wave"));
     rowEntry(l, R.drawable.v_sparkles, "Getaran sentuhan",
@@ -3397,6 +3411,7 @@ public final class MainActivity extends Ui {
   }
 
   void lyrics() {
+    if (service != null) lyricRevision = service.lyricRevision;
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     LinearLayout head = header("Lirik", true);
     add(head, button(R.drawable.v_languages, "Terjemahkan lirik", accent, 22, 44,
@@ -3420,7 +3435,8 @@ public final class MainActivity extends Ui {
     JSONArray lines = Core.run("lines").optJSONArray("lines");
     if (lines == null || lines.length() == 0) {
       gap(body, 24);
-      block(body, text("Belum ada lirik", 22, WHITE, 8));
+      boolean looking = service != null && service.findingLyrics && currentId.equals(Core.id(service.song));
+      block(body, text(looking ? "Mencari lirik otomatis…" : "Belum ada lirik", 22, WHITE, 8));
       gap(body, 9);
       block(
           body,
@@ -3448,6 +3464,8 @@ public final class MainActivity extends Ui {
           47);
       return;
     }
+    if (lines.optJSONObject(0).optInt("ms") < 0)
+      block(body, text("Lirik teks · Gulir untuk membaca", 13, SOFT, 6));
     following = true;
     words = new ScrollView(this);
     add(body, words, FULL, Math.max(220, height() - 216));

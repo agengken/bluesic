@@ -241,7 +241,46 @@ final class MediaFiles {
     String artist = song.optString("artist");
     String title = song.optString("title").replaceAll("\\s*\\([^)]*\\)|\\s*\\[[^]]*\\]", "").trim();
     String q = title + (artist.equals("Artis tak dikenal") ? "" : " " + artist);
+    return versions(q);
+  }
+
+  static JSONArray versions(String q) throws Exception {
     String response = text("https://lrclib.net/api/search?q=" + Uri.encode(q), 2500000);
     return new JSONArray(response);
+  }
+
+  // Only request the public lyrics tab for this video, without account credentials.
+  static String youtubeLyrics(String id, java.util.function.BooleanSupplier current) throws Exception {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]v=([a-zA-Z0-9_-]{11})(?:&|$)").matcher(id);
+    if (!id.startsWith("ytm:") || !m.find()) return "";
+    String tab = LyricSearch.tab(lyricsPage("next", "videoId", m.group(1)));
+    if (tab.isEmpty() || !current.getAsBoolean()) return "";
+    return LyricSearch.description(lyricsPage("browse", "browseId", tab));
+  }
+
+  private static JSONObject lyricsPage(String method, String key, String value) throws Exception {
+    java.text.SimpleDateFormat date = new java.text.SimpleDateFormat("yyyyMMdd", Locale.US);
+    date.setTimeZone(TimeZone.getTimeZone("UTC"));
+    JSONObject client = Core.obj("clientName","WEB_REMIX","hl","id",
+        "clientVersion","1."+date.format(new Date())+".01.00");
+    JSONObject data = Core.obj(key,value,"context",Core.obj("client",client));
+    String origin = "https://music.youtube.com";
+    HttpsURLConnection c = (HttpsURLConnection) new URL(origin+"/youtubei/v1/"+method+"?prettyPrint=false").openConnection();
+    try {
+      c.setInstanceFollowRedirects(false);
+      c.setConnectTimeout(3500);
+      c.setReadTimeout(4500);
+      c.setRequestMethod("POST");
+      c.setRequestProperty("Content-Type","application/json");
+      c.setRequestProperty("Origin",origin);
+      c.setDoOutput(true);
+      try (OutputStream out = c.getOutputStream()) {
+        out.write(data.toString().getBytes(StandardCharsets.UTF_8));
+      }
+      if (c.getResponseCode()!=200) return new JSONObject();
+      return new JSONObject(new String(read(c.getInputStream(),2500000),StandardCharsets.UTF_8));
+    } finally {
+      c.disconnect();
+    }
   }
 }

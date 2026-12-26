@@ -291,6 +291,7 @@ public final class PlayerService extends Service {
     buffered = 0;
     buffering = false;
     Core.loadLyrics(Core.id(next));
+    autoLyrics(next);
     try {
       if (!audio.isPlaying()) audio.start();
       playing = counted = true;
@@ -536,6 +537,8 @@ public final class PlayerService extends Service {
   }
 
   void discard() {
+    lyricRequest++;
+    findingLyrics = false;
     accountTime();
     listeningSince = 0;
     flowChecked = false;
@@ -630,6 +633,7 @@ public final class PlayerService extends Service {
             if (audio != mp) return;
             handler.removeCallbacks(timeout);
             ready = true;
+            autoLyrics(s);
             applyTone();
             effects();
             if (pending) resume();
@@ -642,56 +646,73 @@ public final class PlayerService extends Service {
       p.prepareAsync();
       handler.postDelayed(timeout, 25000);
       loadArt(p, id);
-      autoLyrics(s);
       signal();
     } catch (Exception e) {
       playbackError();
     }
   }
 
-  /** Ambil lirik tersinkron dari LRCLIB untuk lagu online yang belum punya lirik. */
-  private void autoLyrics(JSONObject s) {
-    String id = Core.id(s);
-    if (!id.startsWith("ytm:") || Core.hasLyrics(id)) return;
-    String profile=Core.profile();
-    MediaFiles.NETWORK.execute(
-        () -> {
-          try {
-            JSONObject query = new JSONObject(s.toString());
-            query.put("artist", s.optString("artist").replace(" - Topic", ""));
-            org.json.JSONArray found = MediaFiles.versions(query);
-            double seconds = s.optLong("ms") / 1000.0;
-            String best = null;
-            double bestScore = Double.MAX_VALUE;
-            for (int i = 0; i < found.length(); i++) {
-              JSONObject v = found.optJSONObject(i);
-              if (v == null || v.isNull("syncedLyrics")) continue;
-              String candidate = v.optString("syncedLyrics");
-              double diff = seconds > 0 ? Math.abs(v.optDouble("duration", 0) - seconds) : 0;
-              if (candidate.trim().isEmpty() || candidate.length() > 160000 || diff > 5) continue;
-              double score = diff;
-              if (!v.optString("trackName").trim().equalsIgnoreCase(query.optString("title").trim())) score += 2;
-              if (!v.optString("artistName").trim().equalsIgnoreCase(query.optString("artist").trim())) score += 1;
-              if (score < bestScore) {
-                bestScore = score;
-                best = candidate;
-              }
-            }
-            if (best != null) {
-              String lrc = best;
-              handler.post(
-                  () -> {
-                    if (!profile.equals(Core.profile()) || Core.hasLyrics(id)) return;
-                    Core.putLyrics(id, lrc);
-                    if (id.equals(Core.id(song))) {
-                      Core.loadLyrics(id);
-                      signal();
-                    }
-                  });
-            }
-          } catch (Exception ignored) {
-          }
-        });
+  // Separate lyric lookups from playback URL resolution and cover downloads.
+  private static final java.util.concurrent.ExecutorService LYRIC_IO =
+      java.util.concurrent.Executors.newFixedThreadPool(2);
+  private volatile int lyricRequest;
+  boolean findingLyrics;
+  int lyricRevision;
+
+  void refreshLyrics() {
+    lyricRequest++;
+    findingLyrics = false;
+    lyricRevision++;
+    if (song != null && ready) autoLyrics(song);
+    signal();
+  }
+
+  private void autoLyrics(JSONObject track) {
+    String id = Core.id(track);
+    String profile = Core.profile();
+    if (id.isEmpty() || Core.hasLyrics(id)
+        || !Core.settings("experience").getBoolean("autoLyrics", true)) return;
+    boolean youtube = id.startsWith("ytm:");
+    String title = track.optString("title").trim();
+    String artist = track.optString("artist").trim();
+    if (title.isEmpty() || title.length()>240 || artist.length()>160) return;
+    if (!youtube && (!id.startsWith("content://") || LyricSearch.artist(artist).isEmpty()
+        || title.equals(track.optString("origin")) || title.contains("/") || title.contains("://"))) return;
+    JSONObject query = Core.obj("title",title,"artist",artist,"ms",length());
+    int token = ++lyricRequest;
+    findingLyrics = true;
+    lyricRevision++;
+    java.util.function.BooleanSupplier current = () -> token == lyricRequest
+        && profile.equals(Core.profile()) && !Core.hasLyrics(id);
+    java.util.concurrent.Future<String> tab = youtube ? LYRIC_IO.submit(() ->
+        current.getAsBoolean() ? MediaFiles.youtubeLyrics(id, current) : "") : null;
+    LYRIC_IO.execute(() -> {
+      if (token != lyricRequest) return;
+      LyricSearch search = new LyricSearch(query);
+      for (String q : search.queries()) {
+        if (!current.getAsBoolean() || search.confident()) break;
+        try { search.consider(MediaFiles.versions(q)); }
+        catch (Exception unavailable) { break; }
+      }
+      String plain = "";
+      if (tab != null && !search.hasTiming() && current.getAsBoolean()) {
+        try { plain = tab.get(8, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        catch (Exception unavailable) { /* Keep any LRCLIB text. */ }
+      }
+      String result = search.result(plain);
+      handler.post(() -> {
+        if (token != lyricRequest) return;
+        findingLyrics = false;
+        if (current.getAsBoolean() && id.equals(Core.id(song)) && LyricSearch.valid(result)
+            && Core.settings("experience").getBoolean("autoLyrics",true)) {
+          org.json.JSONArray lines = Core.run("loadLrc","data",result).optJSONArray("lines");
+          if (lines != null && lines.length()>0) Core.putLyrics(id,result);
+        }
+        lyricRevision++;
+        signal();
+      });
+    });
   }
 
   int position() {
