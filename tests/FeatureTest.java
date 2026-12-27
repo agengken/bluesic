@@ -6,6 +6,17 @@ import java.util.concurrent.*;
 
 public class FeatureTest {
   public static void main(String[] args) throws Exception {
+    PlaybackPolicy.Links links = new PlaybackPolicy.Links();
+    String url = "https://example.invalid/audio?expire=200";
+    links.put("a",url,1000);
+    if (!url.equals(links.get("a",139999)) || links.get("b",1000)!=null
+        || links.get("a",140000)!=null) throw new AssertionError("URL expiry or isolation");
+    for (int i=0;i<7;i++) links.put(""+i,"https://example.invalid/audio",1000);
+    links.remove("1");
+    if (links.get("0",2000)!=null || links.get("1",2000)!=null
+        || links.get("2",2000)==null || links.get("2",301000)!=null)
+      throw new AssertionError("Cache capacity, eviction or TTL");
+    System.out.println("Temporary playback URLs OK");
     if (!PlaybackPolicy.resumeOnLaunch(true,6000,40000,false,false)
         || !PlaybackPolicy.resumeOnLaunch(true,6000,40000,true,true)
         || PlaybackPolicy.resumeOnLaunch(true,6000,40000,true,false)
@@ -53,7 +64,7 @@ public class FeatureTest {
         prev = pos;
       }
     }
-    System.out.println("Wave and standard seek positions OK");
+    System.out.println("Seek positions OK");
     if (PlaybackPolicy.sleepGain(0,1000)!=1f || PlaybackPolicy.sleepGain(60000,1000)!=1f
         || PlaybackPolicy.sleepGain(60000,45000)!=.5f || PlaybackPolicy.sleepGain(60000,60001)!=0f)
       throw new AssertionError("Sleep fade");

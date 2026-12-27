@@ -184,6 +184,7 @@ public final class PlayerService extends Service {
   }
 
   void playbackError() {
+    if (activeKey != null) links.remove(activeKey);
     if (retryWaiting) return;
     if (!pending && !playing) {
       stopPlayer();
@@ -259,6 +260,47 @@ public final class PlayerService extends Service {
   private static final java.util.concurrent.ExecutorService PLAY =
       java.util.concurrent.Executors.newFixedThreadPool(2);
   private java.util.concurrent.Future<?> resolving;
+  private YouTube.Lookup currentLookup, warming;
+  private final PlaybackPolicy.Links links = new PlaybackPolicy.Links();
+  private String activeKey;
+  private boolean checkedNext;
+  private static final java.util.concurrent.ExecutorService WARM =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+
+  private boolean automaticQuality() {
+    return Core.settings("experience").getInt("quality",0) != 2;
+  }
+
+  private String linkKey(JSONObject track, boolean automatic) {
+    return Core.profile() + "|" + automatic + "|" + Core.id(track);
+  }
+
+  private void warmNext() {
+    checkedNext = true;
+    JSONObject next = Core.run("nextUp").optJSONObject("track");
+    if (next == null || Core.video(next) || !Core.id(next).startsWith("ytm:")
+        || Streams.cached(this,next) != null || Core.id(next).equals(Core.id(song))) return;
+    boolean automatic = automaticQuality();
+    String key = linkKey(next, automatic);
+    if (links.get(key,System.currentTimeMillis()) != null) return;
+    YouTube.Lookup job = new YouTube.Lookup();
+    warming = job;
+    handler.postDelayed(() -> {
+      if (warming == job) { warming = null; job.cancel(); }
+    }, 9000);
+    WARM.execute(() -> {
+      try {
+        String url = job.run(next,automatic,false).getString("stream");
+        handler.post(() -> {
+          if (warming != job) return;
+          warming = null;
+          links.put(key,url,System.currentTimeMillis());
+        });
+      } catch (Exception ignored) {
+        handler.post(() -> { if (warming == job) warming = null; });
+      }
+    });
+  }
   private final Runnable resolveTimeout = () -> {
     if (pending && resolving != null) playbackError();
   };
@@ -295,6 +337,9 @@ public final class PlayerService extends Service {
   void cancelNext() { cancelNext(true); }
 
   private void cancelNext(boolean resetVolume) {
+    if (warming != null) warming.cancel();
+    warming = null;
+    checkedNext = false;
     if (nextDynamics != null) {
       nextDynamics.release();
       nextDynamics = null;
@@ -374,6 +419,7 @@ public final class PlayerService extends Service {
         restoring = false;
         resumePosition = 0;
         if (pending) resume();
+        if (mp == audio) afterPreparation(mp,song);
       } else {
         publish();
         signal();
@@ -398,6 +444,14 @@ public final class PlayerService extends Service {
           }
           return false;
         });
+  }
+
+  private void afterPreparation(MediaPlayer target, JSONObject track) {
+    handler.post(() -> {
+      if (target != audio || !ready) return;
+      loadArt(target,Core.id(track));
+      autoLyrics(track);
+    });
   }
 
   void loadArt(MediaPlayer target, String id) {
@@ -530,6 +584,8 @@ public final class PlayerService extends Service {
       flowChecked = true;
       extendFlow();
     }
+    if (!listening.guest && !checkedNext && pos > 0 && remaining > 0
+        && remaining <= speed * 16000) warmNext();
     if (!listening.guest && fade >= 0
         && duration > 1000
         && remaining > 0
@@ -724,6 +780,9 @@ public final class PlayerService extends Service {
     scrub.clear();
     preparedDuration = 0;
     handler.removeCallbacks(resolveTimeout);
+    if (currentLookup != null) currentLookup.cancel();
+    currentLookup = null;
+    activeKey = null;
     if (resolving != null) resolving.cancel(true);
     resolving = null;
     handler.removeCallbacks(reconnect);
@@ -837,7 +896,6 @@ public final class PlayerService extends Service {
             if (audio != mp) return;
             handler.removeCallbacks(timeout);
             ready = true;
-            autoLyrics(s);
             applyTone();
             effects();
             if (pending) resume();
@@ -845,10 +903,10 @@ public final class PlayerService extends Service {
               publish();
               signal();
             }
+            if (!restoring) afterPreparation(mp,s);
           });
       openSource(p, s);
-      handler.postDelayed(timeout, 25000);
-      loadArt(p, id);
+      handler.postDelayed(timeout, s.has("stream") ? 12000 : 25000);
       signal();
     } catch (Exception e) {
       playbackError();
@@ -998,22 +1056,40 @@ public final class PlayerService extends Service {
     pending = true;
     art = notificationArt = null;
     signal();
-    handler.postDelayed(resolveTimeout, 15000);
+    handler.removeCallbacks(shutdown);
+    boolean automatic = automaticQuality();
+    String key = linkKey(item,automatic);
+    String cached = attempts == 0 ? links.get(key,System.currentTimeMillis()) : null;
+    if (cached != null) {
+      try {
+        JSONObject found = new JSONObject(item.toString()).put("stream",cached);
+        startAt(found,when);
+        activeKey = key;
+        return;
+      } catch (org.json.JSONException invalid) { links.remove(key); }
+    }
+    handler.postDelayed(resolveTimeout, 9000);
+    YouTube.Lookup job = new YouTube.Lookup();
+    currentLookup = job;
     boolean alternate = attempts == 1;
     resolving = PLAY.submit(
         () -> {
           try {
-            boolean automatic = Core.settings("experience").getInt("quality",0) != 2;
-            JSONObject found = YouTube.resolve(item, automatic, alternate);
+            JSONObject found = job.run(item, automatic, alternate);
             handler.post(
                 () -> {
                   if (token != ytToken || !playbackProfile.equals(Core.profile())) return;
+                  currentLookup = null;
                   resolving = null;
                   handler.removeCallbacks(resolveTimeout);
                   boolean shouldPlay = pending;
                   int saved = resumePosition;
                   boolean heard = counted;
                   startAt(found, when);
+                  if (audio != null && song == found) {
+                    activeKey = key;
+                    links.put(key,found.optString("stream"),System.currentTimeMillis());
+                  }
                   counted = heard;
                   pending = shouldPlay;
                   resumePosition = saved;

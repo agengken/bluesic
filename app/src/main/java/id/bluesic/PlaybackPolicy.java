@@ -4,6 +4,34 @@ package id.bluesic;
 final class PlaybackPolicy {
   private PlaybackPolicy() {}
 
+  // Owned by the service looper. Never persist temporary playback URLs.
+  static final class Links {
+    private final java.util.LinkedHashMap<String,String> urls = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String,Long> deadlines = new java.util.HashMap<>();
+    String get(String key, long now) {
+      Long end = deadlines.get(key);
+      if (end == null || now >= end) { remove(key); return null; }
+      return urls.get(key);
+    }
+    void remove(String key) { deadlines.remove(key); urls.remove(key); }
+    void put(String key, String url, long now) {
+      remove(key);
+      if (url == null || !url.startsWith("https://")) return;
+      long end = now + 300000L;
+      java.util.regex.Matcher expiry = java.util.regex.Pattern.compile("[?&]expire=([^&#]*)").matcher(url);
+      if (expiry.find()) {
+        try {
+          long seconds = Long.parseLong(expiry.group(1));
+          if (seconds <= now / 1000 + 60 || seconds > Long.MAX_VALUE / 1000) return;
+          end = Math.min(end, seconds * 1000 - 60000);
+        } catch (NumberFormatException malformed) { return; }
+      }
+      if (urls.size() >= 6) remove(urls.keySet().iterator().next());
+      urls.put(key,url);
+      deadlines.put(key,end);
+    }
+  }
+
   static int scalePosition(int value, int range, int target) {
     if (range <= 0 || target <= 0 || value <= 0) return 0;
     return (int) ((long) Math.min(value, range) * target / range);

@@ -2,7 +2,6 @@ package id.bluesic;
 
 import android.graphics.*;
 import android.view.View;
-import android.widget.SeekBar;
 
 /** Lightweight decorative visuals, driven by playback state and time. */
 final class ListeningViews {
@@ -19,42 +18,6 @@ final class ListeningViews {
     if (hue < 0) return fallback;
     hsv[0] = hue; hsv[1] = .39f; hsv[2] = 1;
     return Color.HSVToColor(hsv);
-  }
-
-  static final class Wave extends SeekBar {
-    final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    int color;
-    boolean cancelled;
-    Wave(Ui ui, int color) {
-      super(ui);
-      this.color = color;
-      setProgressDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-      p.setStrokeCap(Paint.Cap.ROUND);
-    }
-    @Override public boolean onTouchEvent(android.view.MotionEvent event) {
-      cancelled = event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL;
-      return super.onTouchEvent(event);
-    }
-
-    @Override protected synchronized void onDraw(Canvas c) {
-      float d = getResources().getDisplayMetrics().density;
-      float w = getWidth() - getPaddingLeft() - getPaddingRight();
-      int n = Math.max(1, (int) (w / (4.5f * d)));
-      float cy = getHeight() / 2f;
-      // Keep the shape fixed. Only the played portion follows the thumb.
-      float fraction = getProgress() / (float) Math.max(1, getMax());
-      boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-      p.setStrokeWidth(d * 2.35f);
-      for (int i = 0; i < n; i++) {
-        float t = (i + .5f) / n;
-        float x = getPaddingLeft() + w * (rtl ? 1 - t : t);
-        double pulse = Math.sin(i * .73) * Math.cos(.137 * i);
-        float h = d * (2.1f + 10f * (float) Math.abs(pulse));
-        p.setColor(t <= fraction ? color : 0x50ffffff);
-        c.drawLine(x, cy - h, x, cy + h, p);
-      }
-      super.onDraw(c);
-    }
   }
 
   static final class Skeleton extends View {

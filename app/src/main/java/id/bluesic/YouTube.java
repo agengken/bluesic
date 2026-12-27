@@ -194,12 +194,45 @@ final class YouTube {
     return b;
   }
 
+  // Scope cancellation and shorter network timeouts to playback lookups only.
+  private static final ThreadLocal<Lookup> lookup = new ThreadLocal<>();
+  static final class Lookup {
+    volatile boolean cancelled;
+    volatile HttpURLConnection connection;
+    JSONObject run(JSONObject track, boolean automatic, boolean alternate) throws Exception {
+      lookup.set(this);
+      try {
+        if (cancelled) throw new InterruptedIOException();
+        return resolve(track, automatic, alternate);
+      } finally { connection = null; lookup.remove(); }
+    }
+    void cancel() {
+      cancelled = true;
+      HttpURLConnection active = connection;
+      if (active != null) disconnects.execute(active::disconnect);
+    }
+  }
+  private static final java.util.concurrent.ExecutorService disconnects =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+
   private static final class Http extends Downloader {
     @Override
     public Response execute(Request request) throws IOException {
       HttpURLConnection c = (HttpURLConnection) new URL(request.url()).openConnection();
-      c.setConnectTimeout(20000);
-      c.setReadTimeout(20000);
+      Lookup task = lookup.get();
+      if (task == null) return requestData(request,c,false);
+      task.connection = c;
+      try {
+        if (task.cancelled) throw new InterruptedIOException();
+        return requestData(request,c,true);
+      } finally {
+        task.connection = null;
+        if (task.cancelled) c.disconnect();
+      }
+    }
+    private Response requestData(Request request, HttpURLConnection c, boolean playback) throws IOException {
+      c.setConnectTimeout(playback ? 5000 : 20000);
+      c.setReadTimeout(playback ? 6500 : 20000);
       c.setRequestMethod(request.httpMethod());
       c.setRequestProperty(
           "User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0");

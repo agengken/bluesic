@@ -65,6 +65,7 @@ public final class MainActivity extends Ui {
   static final class Route {
     String page, src, name;
     int offset, scroll;
+    JSONArray homeRows;
 
     Route(String p, String s, String n) {
       page = p;
@@ -384,8 +385,24 @@ public final class MainActivity extends Ui {
       draw(false);
       return;
     }
-    if (!currentId.equals(Core.id(Core.state().optJSONObject("track")))) {
-      draw(false);
+    JSONObject latest = Core.state();
+    if (!currentId.equals(Core.id(latest.optJSONObject("track")))) {
+      // Leave the scrolled Home tree and its horizontal rails attached.
+      if (page("home") && viewport != null && viewport.getScrollY() > 0
+          && bottom != null && Core.profile().equals(lastProfile)) {
+        state = latest;
+        song = state.optJSONObject("track");
+        currentId = drawnTrack = Core.id(song);
+        pageTransition = false;
+        newCover = true;
+        bottom.removeAllViews();
+        playKey = null;
+        miniSub = null;
+        miniProgress = null;
+        if (song != null) mini();
+        navigation();
+        progress();
+      } else draw(false);
       return;
     }
     if (playKey != null) setPlayIcon(playKey);
@@ -459,18 +476,13 @@ public final class MainActivity extends Ui {
       if (seek!=null) {
         seek.setProgressTintList(ColorStateList.valueOf(color));
         seek.setThumbTintList(ColorStateList.valueOf(color));
-        if (seek instanceof ListeningViews.Wave wave) {
-          wave.color = color;
-          wave.invalidate();
-        }
       }
       if (playKey!=null) playKey.setBackground(gradient(0xfff2f7ff,color,36));
     }
     if (seek != null && !sliding) {
       seek.setEnabled(duration > 1);
       int value = PlaybackPolicy.scalePosition(t, duration, seek.getMax());
-      if (!(seek instanceof ListeningViews.Wave))
-        seek.setSecondaryProgress(Math.max(value, service.buffered * 10));
+      seek.setSecondaryProgress(Math.max(value, service.buffered * 10));
       if (value != seek.getProgress()) seek.setProgress(value, false);
       if (!Core.time(t).contentEquals(elapsed.getText())) elapsed.setText(Core.time(t));
       if (!Core.time(duration).contentEquals(total.getText())) total.setText(Core.time(duration));
@@ -639,8 +651,6 @@ public final class MainActivity extends Ui {
           if (service != null) service.refreshLyrics();
           draw(true);
         });
-    rowEntry(l, R.drawable.v_audio_waveform, "Gelombang progres",
-        experience().getBoolean("wave",true) ? "Aktif" : "Mati", () -> toggleFeature("wave"));
     rowEntry(l, R.drawable.v_sparkles, "Getaran sentuhan",
         experience().getBoolean("haptic",true) ? "Ikuti pengaturan HP" : "Mati", () -> toggleFeature("haptic"));
   }
@@ -1096,11 +1106,17 @@ public final class MainActivity extends Ui {
     LinearLayout box = col();
     block(parent, box);
     gap(parent, 17);
+    // Keep list height stable while returning from the full player.
+    if (route.scroll > 0 && route.homeRows != null) {
+      showRecommendations(box,route.homeRows);
+      return;
+    }
     if (seed.equals(recSeed) && recRows != null) {
       showRecommendations(box, recRows);
       return;
     }
     block(box, text("Memuat rekomendasi…", 14, SOFT, 5));
+    ScrollView owner = viewport;
     String from = seed;
     MediaFiles.NETWORK.execute(
         () -> {
@@ -1117,7 +1133,7 @@ public final class MainActivity extends Ui {
           org.json.JSONArray rows = found;
           main.post(
               () -> {
-                if (isDestroyed()) return;
+                if (isDestroyed() || viewport != owner) return;
                 box.removeAllViews();
                 if (rows == null) {
                   block(box, text("Rekomendasi gagal dimuat.", 14, SOFT, 5));
@@ -1131,6 +1147,7 @@ public final class MainActivity extends Ui {
   }
 
   void showRecommendations(LinearLayout box, org.json.JSONArray rows) {
+    route.homeRows = rows;
     block(box, text("Rekomendasi YouTube Music", 19, WHITE, 8));
     gap(box, 8);
     for (int i = 0; i < Math.min(rows.length(), 12); i++) {
@@ -2843,8 +2860,8 @@ public final class MainActivity extends Ui {
         46);
     favoriteButton=(ImageView)info.getChildAt(info.getChildCount()-1);
     gap(body, 13);
-    seek = experience().getBoolean("wave",true)?new ListeningViews.Wave(this,accent):new SeekBar(this);
-    seek.setMax(seek instanceof ListeningViews.Wave ? 10000 : 1000);
+    seek = new SeekBar(this);
+    seek.setMax(1000);
     seek.setProgressTintList(ColorStateList.valueOf(accent));
     seek.setThumbTintList(ColorStateList.valueOf(accent));
     seek.setPadding(dp(7), 0, dp(7), 0);
@@ -2859,10 +2876,6 @@ public final class MainActivity extends Ui {
           public void onStopTrackingTouch(SeekBar b) {
             sliding = false;
             if (b != seek) return;
-            if (b instanceof ListeningViews.Wave wave && wave.cancelled) {
-              progress();
-              return;
-            }
             if (service != null && service.ready && currentId.equals(Core.id(service.song)))
               service.seek(PlaybackPolicy.scalePosition(b.getProgress(), b.getMax(), service.length()));
           }
