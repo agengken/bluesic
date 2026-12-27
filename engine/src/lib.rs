@@ -60,7 +60,6 @@ struct Store {
     lists: BTreeMap<String, Vec<String>>,
     playlist_ids: BTreeMap<String, String>,
     recent: Vec<String>,
-    hidden: HashSet<String>,
     videos: HashMap<String, Track>,
     counts: HashMap<String, u64>,
     days: BTreeMap<i64, u64>,
@@ -131,9 +130,6 @@ impl Engine {
     fn preference_key(id: &str) -> &str {
         if online::is(id) { online::video(id) } else { id }
     }
-    fn hidden(&self, id: &str) -> bool {
-        self.saved.hidden.contains(Self::preference_key(id))
-    }
     fn shuffle(&mut self, from: usize) {
         if self.queue.len() <= from + 1 { return; }
         if self.seed == 0 {
@@ -175,7 +171,6 @@ impl Engine {
                 let mut v = json!(s);
                 v["offline"] = json!(self.saved.downloads.iter().any(|i| i == id));
                 v["liked"] = json!(self.saved.favorites.iter().any(|x| x == id));
-                v["hidden"] = json!(self.hidden(id));
                 v["plays"] = json!(self.saved.counts.get(id).copied().unwrap_or(0));
                 online::decorate(&mut v, s);
                 v
@@ -225,7 +220,6 @@ impl Engine {
                 _ => "rain|hujan|ambient|chill|sleep|tidur",
             };
             return self.ids(&json!({"src":"everything"})).into_iter().filter(|id| {
-                if self.hidden(id) { return false; }
                 let t = &self.tracks[id];
                 let metadata=format!("{} {} {}",t.title,t.artist,t.album).to_lowercase();
                 hints.split('|').any(|hint|metadata.contains(hint))
@@ -291,7 +285,7 @@ impl Engine {
             .iter()
             .map(|(k, v)| json!({"name":k,"size":v.len(),"playlistId":s.playlist_ids.get(k)}))
             .collect();
-        json!({"hiddenCount":s.hidden.len(),"count":self.library.len(),"fav":s.favorites.len(),"lists":lists,"history":s.history,
+        json!({"count":self.library.len(),"fav":s.favorites.len(),"lists":lists,"history":s.history,
             "plays":s.counts.values().sum::<u64>(),"streak":streak,"today":s.days.get(&day).copied().unwrap_or(0),
             "days":(0..7).rev().map(|x|s.days.get(&(day-x)).copied().unwrap_or(0)).collect::<Vec<_>>(),
             "track":self.song(self.current()),"index":self.cursor,"queue":self.queue.len(),
@@ -373,20 +367,6 @@ impl Engine {
             "extendFlow" => return self.extend_flow(day, num(&a,"hour")),
             "home" => return self.home(value, day),
             "online" => return self.online(&a),
-            "visibility" if !id.is_empty() => {
-                let key = Self::preference_key(id);
-                if a["hidden"] == true {
-                    self.saved.hidden.insert(key.to_owned());
-                } else {
-                    self.saved.hidden.remove(key);
-                }
-            }
-            "resetHidden" => self.saved.hidden.clear(),
-            "recommendations" => {
-                let rows: Vec<_> = a["items"].as_array().into_iter().flatten()
-                    .filter(|row| !self.hidden(text(row,"id"))).take(100).collect();
-                return json!({"items": rows});
-            }
             "collection" => {
                 if id != self.saved.account {
                     self.save_queue();
@@ -587,11 +567,9 @@ impl Engine {
             }
             "history" => {
                 if !name.is_empty() {
-                    self.saved.history.retain(|old| !old.eq_ignore_ascii_case(name));
                     push_first(&mut self.saved.history, name, 60)
                 }
             }
-            "forgetQuery" => self.saved.history.retain(|q| q != name),
             "clearHistory" => self.saved.history.clear(),
             "browse" if a["idsOnly"] == true && matches!(text(&a,"src"), "fav" | "list") => {
                 let ids = if text(&a,"src") == "fav" {

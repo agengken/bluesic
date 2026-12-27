@@ -89,7 +89,7 @@ impl Engine {
         let mut seen = HashSet::new();
         let mut items: Vec<_> = self.library.iter().chain(&s.downloads).chain(&s.streams)
             .chain(&s.favorites).chain(&s.recent).chain(s.lists.values().flatten())
-            .filter(|id| !self.hidden(id) && seen.insert(*id))
+            .filter(|id| seen.insert(*id))
             .filter_map(|id| {
                 let t = self.tracks.get(id).filter(|t| t.playable())?;
                 let plays = s.counts.get(id).copied().unwrap_or(0);

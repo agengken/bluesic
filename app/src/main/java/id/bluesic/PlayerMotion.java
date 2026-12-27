@@ -27,7 +27,7 @@ final class PlayerMotion {
   void focus(MainActivity ui, LinearLayout list, int index) {
     stop();
     if (!ui.following || index < 0 || index >= list.getChildCount()) return;
-    if (Build.VERSION.SDK_INT >= 31 && ui.canAnimate() && !ui.saver && list.isHardwareAccelerated()) {
+    if (Build.VERSION.SDK_INT >= 31 && ui.canAnimate() && list.isHardwareAccelerated()) {
       float radius = Math.max(.6f, ui.density * .55f);
       RenderEffect blur = RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP);
       previous = list.getChildAt(index-1);
@@ -48,7 +48,7 @@ final class PlayerMotion {
       }
       scroll = ValueAnimator.ofInt(target.getScrollY(),end);
       scroll.setInterpolator(SETTLE);
-      scroll.setDuration(ui.saver ? 175 : 325);
+      scroll.setDuration(325);
       scroll.addUpdateListener(v -> target.scrollTo(0,(int)v.getAnimatedValue()));
       scroll.start();
     });

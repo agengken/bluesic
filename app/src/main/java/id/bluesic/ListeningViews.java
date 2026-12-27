@@ -101,7 +101,7 @@ final class ListeningViews {
     }
     @Override protected void onDraw(Canvas c) {
       PlayerService service=owner.service;
-      boolean animate = owner.active && owner.canAnimate() && !owner.saver && service!=null
+      boolean animate = owner.active && owner.canAnimate() && service!=null
           && service.playing && !service.buffering && hasWindowFocus();
       float time=owner.canAnimate() ? (position+(animate?(android.os.SystemClock.uptimeMillis()-anchor)*service.speed:0))*.001f : 0;
       float x=getWidth()*.5f,y=stage.getY()+stage.getHeight()*.5f,r=stage.getWidth()*.74f;

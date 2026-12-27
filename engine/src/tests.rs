@@ -290,39 +290,10 @@ fn smart_shuffle_and_manual_next() {
 }
 
 #[test]
-fn hidden_only_affects_suggestions_and_is_per_account() {
-    let mut e = lib();
-    e.dispatch(json!({"op":"visibility","id":"content://a","hidden":true}));
-    for src in ["daily","weekly","made","flow","timeMix"] {
-        assert!(!e.ids(&json!({"src":src})).iter().any(|id| id=="content://a"));
-    }
-    assert_eq!(e.ids(&json!({"q":"Satu"})),["content://a"]);
-    e.dispatch(json!({"op":"visibility","id":"ytm:https://music.youtube.com/watch?v=abcdef","hidden":true}));
-    let rows=e.dispatch(json!({"op":"recommendations","items":[{"id":"ytm:https://www.youtube.com/watch?v=abcdef&list=123"},{"id":"content://b"}]}));
-    assert_eq!(rows["items"].as_array().unwrap().len(),1);
-    e.dispatch(json!({"op":"collection","id":"other"}));
-    assert!(!e.hidden("content://a"));
-    e.dispatch(json!({"op":"collection","id":""}));
-    assert!(e.hidden("content://a"));
-    e.dispatch(json!({"op":"resetHidden"}));
-    assert!(!e.hidden("content://a"));
-}
-
-#[test]
-fn individual_search_deletion() {
-    let mut e=lib();
-    for q in ["Kopi","Teh","kopi"] { e.dispatch(json!({"op":"history","name":q})); }
-    assert_eq!(e.saved.history,["kopi","Teh"]);
-    e.dispatch(json!({"op":"forgetQuery","name":"kopi"}));
-    assert_eq!(e.saved.history,["Teh"]);
-}
-
-#[test]
 fn queue_and_profile_restore_keep_preferences() {
     let mut first = lib();
     first.dispatch(json!({"op":"play","id":"content://a"}));
     first.dispatch(json!({"op":"enqueue","id":"content://b","soon":true}));
-    first.dispatch(json!({"op":"visibility","id":"content://b","hidden":true}));
     first.dispatch(json!({"op":"heard","id":"content://a","day":15,"hour":8}));
     let saved = first.dispatch(json!({"op":"save"}));
     let mut restored = Engine::default();
@@ -331,7 +302,6 @@ fn queue_and_profile_restore_keep_preferences() {
     restored.dispatch(json!({"op":"scan","items":tracks}));
     assert_eq!(restored.current(),"content://a");
     assert_eq!(restored.dispatch(json!({"op":"nextUp"}))["track"]["id"],"content://b");
-    assert!(restored.hidden("content://b"));
     assert_eq!(restored.home(7,15)["greeting"],"Selamat pagi");
     assert_eq!(restored.home(21,15)["greeting"],"Selamat malam");
     assert_eq!(restored.home(7,15)["recent"][0]["id"],"content://a");

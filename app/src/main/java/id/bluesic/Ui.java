@@ -29,7 +29,7 @@ abstract class Ui extends Activity {
   float density;
   final Map<String, Bitmap> images = new HashMap<>();
   Dialog sheet;
-  boolean animations, saver;
+  boolean animations;
   private final android.view.animation.Interpolator ease =
       new android.view.animation.PathInterpolator(.2f, .86f, .22f, 1f);
 
@@ -40,7 +40,6 @@ abstract class Ui extends Activity {
   void enter(View v, int x, int y, float scale, int millis) {
     if (!canAnimate()) return;
     v.animate().cancel();
-    if (saver) { x /= 2; y /= 2; millis = Math.min(millis, 175); }
     v.setTranslationX(dp(x));
     v.setTranslationY(dp(y));
     v.setScaleX(scale);

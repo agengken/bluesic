@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.util.Size;
+import android.util.LruCache;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -31,14 +32,12 @@ final class MediaFiles {
   static final ExecutorService DISK = Executors.newSingleThreadExecutor();
   static final ExecutorService NETWORK = Executors.newFixedThreadPool(3);
   static final ExecutorService COVERS = Executors.newFixedThreadPool(2);
-  static final ArtworkCache cache = new ArtworkCache(8);
-
-  static void trimArtwork(boolean lowMemory) {
-    cache.trim(lowMemory);
-    YouTube.PICTURES.trim(lowMemory);
-    noCover.clear();
-  }
-
+  static final LruCache<String, Bitmap> cache =
+      new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        protected int sizeOf(String key, Bitmap value) {
+          return value.getByteCount();
+        }
+      };
   static final Set<String> noCover = Collections.synchronizedSet(new HashSet<>());
 
   static boolean allowed(Context c) {

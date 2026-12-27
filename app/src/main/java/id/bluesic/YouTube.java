@@ -73,17 +73,34 @@ final class YouTube {
   /** Salinan lagu ditambah alamat audionya. */
   static JSONObject resolve(JSONObject song) throws Exception { return resolve(song, false); }
 
-  static JSONObject resolve(JSONObject song, boolean saver) throws Exception {
+  static JSONObject resolve(JSONObject song, boolean automatic) throws Exception {
+    return resolve(song,automatic,false);
+  }
+
+  static JSONObject resolve(JSONObject song, boolean automatic, boolean alternate) throws Exception {
     init();
-    StreamExtractor info = ServiceList.YouTube.getStreamExtractor(song.getString("url"));
-    info.fetchPage();
-    AudioStream best = null;
-    for (AudioStream a : info.getAudioStreams()) {
-      if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
-      int rate = a.getAverageBitrate();
-      int prior = best == null ? -1 : best.getAverageBitrate();
-      if (best == null || PlaybackPolicy.prefer(rate, prior, saver)) best = a;
+    String url = song.optString("url");
+    if (url.isEmpty() && Core.id(song).startsWith("ytm:")) url = Core.id(song).substring(4);
+    if (url.isEmpty()) throw new IOException("Alamat lagu kosong");
+    List<AudioStream> streams;
+    if (alternate) {
+      streams = StreamInfo.getInfo(ServiceList.YouTube,url).getAudioStreams();
+    } else {
+      StreamExtractor info = ServiceList.YouTube.getStreamExtractor(url);
+      info.fetchPage();
+      streams = info.getAudioStreams();
     }
+    AudioStream best = null, other = null;
+    for (AudioStream a : streams) {
+      if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
+      if (best == null || PlaybackPolicy.prefer(a.getAverageBitrate(),best.getAverageBitrate(),automatic)) {
+        other = best;
+        best = a;
+      } else if (other == null || PlaybackPolicy.prefer(a.getAverageBitrate(),other.getAverageBitrate(),automatic)) {
+        other = a;
+      }
+    }
+    if (alternate && other != null) best = other;
     if (best == null) throw new IOException("Tidak ada audio yang bisa diputar");
     return new JSONObject(song.toString()).put("stream", best.getContent());
   }
@@ -122,7 +139,13 @@ final class YouTube {
   static final java.util.concurrent.ExecutorService THUMBS =
       java.util.concurrent.Executors.newFixedThreadPool(4);
 
-  static final ArtworkCache PICTURES = new ArtworkCache(16);
+  private static final android.util.LruCache<String, android.graphics.Bitmap> PICTURES =
+      new android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, android.graphics.Bitmap b) {
+          return b.getByteCount();
+        }
+      };
 
   /** Sampul besar untuk pemutar. */
   static android.graphics.Bitmap picture(String url) {

@@ -177,20 +177,6 @@ public final class MainActivity extends Ui {
     super.onPause();
   }
 
-  @Override protected void onStop() {
-    super.onStop();
-    images.clear();
-    MediaFiles.trimArtwork(saver);
-  }
-
-  @Override public void onTrimMemory(int level) {
-    super.onTrimMemory(level);
-    if (level >= TRIM_MEMORY_RUNNING_LOW) {
-      images.clear();
-      MediaFiles.trimArtwork(true);
-    }
-  }
-
   protected void onDestroy() {
     translationJob++;
     if (motion != null) motion.close();
@@ -278,7 +264,8 @@ public final class MainActivity extends Ui {
       route = new Route("home", "all", "");
       back.clear();
     }
-    saver = experience().getBoolean("saver",false);
+    if (experience().contains("saver")) experience().edit().remove("saver").apply();
+    if (experience().getInt("quality",0)==1) experience().edit().remove("quality").apply();
     animations = !state.optBoolean("still");
     motionLyrics.stop();
     pageTransition = !drawnPage.equals(route.page);
@@ -441,7 +428,7 @@ public final class MainActivity extends Ui {
     if (playerSource != null) {
       String source;
       if (service.listening.active()) source = service.listening.guest ? "Wi-Fi · Peserta" : "Wi-Fi · Host";
-      else if (waiting) source = service.reconnecting() ? "Menyambungkan kembali…" : "Menyiapkan audio…";
+      else if (waiting) source = service.preparationLabel();
       else if (song.optBoolean("offline")) source = "Unduhan";
       else if (currentId.startsWith("ytm:")) source = "YouTube Music";
       else source = Streams.web(currentId) ? "Streaming" : "Di perangkat";
@@ -461,7 +448,7 @@ public final class MainActivity extends Ui {
       themeTint = color;
       tintTrack = currentId;
       Drawable next = playerGradient(color);
-      if (canAnimate() && !saver && changed) {
+      if (canAnimate() && changed) {
         TransitionDrawable blend = new TransitionDrawable(new Drawable[]{ambience.getBackground(),next});
         blend.setCrossFadeEnabled(true);
         ambience.setBackground(blend);
@@ -491,7 +478,7 @@ public final class MainActivity extends Ui {
     JSONObject line = service.currentLine();
     String label = line.optString("text");
     if (miniSub != null) {
-      String caption = waiting ? (service.reconnecting() ? "Menyambungkan kembali…" : "Menyiapkan audio…")
+      String caption = waiting ? (service.preparationLabel())
           : label.isEmpty() ? song.optString("artist") : label;
       if (!caption.contentEquals(miniSub.getText())) miniSub.setText(caption);
     }
@@ -607,7 +594,7 @@ public final class MainActivity extends Ui {
   }
 
   private static final String[] DESIGNS = {"Aurora", "Piringan", "Ringkas"};
-  private static final String[] QUALITY = {"Otomatis", "Hemat data", "Tertinggi"};
+  private static final String[] QUALITY = {"Otomatis", "Tertinggi"};
   private Bitmap lastPalette;
   private ImageView favoriteButton;
   private int lastKaraoke = -1;
@@ -619,7 +606,7 @@ public final class MainActivity extends Ui {
   private void selectPlayer(String key, String title, String[] options) {
     LinearLayout l = sheet(title);
     for (int i=0; i<options.length; i++) {
-      int value=i;
+      int value=key.equals("quality") && i==1 ? 2 : i;
       option(l, R.drawable.v_check, options[i],
           experience().getInt(key,0)==value ? "Sedang dipakai" : "", () -> {
             experience().edit().putInt(key,value).apply();
@@ -637,24 +624,9 @@ public final class MainActivity extends Ui {
     rowEntry(l, R.drawable.v_play, "Lanjutkan otomatis",
         experience().getBoolean("resume",true) ? "Lanjutkan sesi yang terputus saat aplikasi dibuka" : "Mati",
         () -> toggleFeature("resume"));
-    rowEntry(l, R.drawable.v_zap, "Hemat baterai dan kuota",
-        saver ? "Aktif · Streaming hemat, efek ringan" : "Mati · Ketuk untuk menghemat daya dan data",
-        () -> {
-          experience().edit().putBoolean("saver",!saver).apply();
-          syncSettings();
-        });
-    if (state.optInt("hiddenCount")>0)
-      rowEntry(l,R.drawable.v_refresh_cw,"Pulihkan rekomendasi",
-          state.optInt("hiddenCount")+" lagu disembunyikan",()->{
-            LinearLayout dialog=sheet("Pulihkan rekomendasi");
-            option(dialog,R.drawable.v_check,"Tampilkan semua lagi","Hanya untuk profil ini",()->{
-              Core.change("resetHidden");
-              draw(true);
-            });
-          });
     rowEntry(l, R.drawable.v_palette, "Desain pemutar", DESIGNS[experience().getInt("design",0)],
         () -> selectPlayer("design","Desain pemutar",DESIGNS));
-    rowEntry(l, R.drawable.v_audio_lines, "Kualitas streaming", saver ? "Mengikuti mode hemat" : QUALITY[experience().getInt("quality",0)],
+    rowEntry(l, R.drawable.v_audio_lines, "Kualitas streaming", QUALITY[experience().getInt("quality",0)==2 ? 1 : 0],
         () -> selectPlayer("quality","Kualitas lagu berikutnya",QUALITY));
     rowEntry(l, R.drawable.v_radio, "BlueFlow · Smart Autoplay",
         experience().getBoolean("flow",true) ? "Lanjutkan dengan lagu serupa" : "Mati",
@@ -1016,7 +988,7 @@ public final class MainActivity extends Ui {
     JSONArray recent = model.optJSONArray("recent");
     if (recent.length() > 0) albumRail("Dengarkan lagi", recent, false);
     personalMixes();
-    if (!saver) recommendations(body);
+    recommendations(body);
     moods(body);
     JSONArray albums = model.optJSONArray("albums");
     if (albums.length() > 0) albumRail("Album di HP", albums, true);
@@ -1119,7 +1091,7 @@ public final class MainActivity extends Ui {
         Core.run("browse", "src", "recent", "offset", 0, "limit", 60).optJSONArray("items");
     for (int i = 0; recent != null && i < recent.length() && seed.isEmpty(); i++) {
       JSONObject s = recent.optJSONObject(i);
-      if (!s.optBoolean("hidden") && Core.id(s).startsWith("ytm:")) seed = s.optString("url");
+      if (Core.id(s).startsWith("ytm:")) seed = s.optString("url");
     }
     LinearLayout box = col();
     block(parent, box);
@@ -1130,7 +1102,6 @@ public final class MainActivity extends Ui {
     }
     block(box, text("Memuat rekomendasi…", 14, SOFT, 5));
     String from = seed;
-    String profile = Core.profile();
     MediaFiles.NETWORK.execute(
         () -> {
           org.json.JSONArray found = null;
@@ -1146,7 +1117,7 @@ public final class MainActivity extends Ui {
           org.json.JSONArray rows = found;
           main.post(
               () -> {
-                if (isDestroyed() || !profile.equals(Core.profile()) || !box.isAttachedToWindow()) return;
+                if (isDestroyed()) return;
                 box.removeAllViews();
                 if (rows == null) {
                   block(box, text("Rekomendasi gagal dimuat.", 14, SOFT, 5));
@@ -1159,9 +1130,7 @@ public final class MainActivity extends Ui {
         });
   }
 
-  void showRecommendations(LinearLayout box, JSONArray found) {
-    JSONArray rows = Core.run("recommendations","items",found).optJSONArray("items");
-    if (rows == null || rows.length()==0) return;
+  void showRecommendations(LinearLayout box, org.json.JSONArray rows) {
     block(box, text("Rekomendasi YouTube Music", 19, WHITE, 8));
     gap(box, 8);
     for (int i = 0; i < Math.min(rows.length(), 12); i++) {
@@ -1182,11 +1151,6 @@ public final class MainActivity extends Ui {
       block(col, one(t.optString("title"), 15, WHITE, 8));
       gap(col, 3);
       block(col, one(t.optString("artist"), 12, SOFT, 5));
-      add(line,button(R.drawable.v_ellipsis,"Opsi lagu",SOFT,20,42,()->{
-        Core.run("online","items",new JSONArray().put(t));
-        JSONObject track = Core.run("get","id",Core.id(t)).optJSONObject("track");
-        if (track != null) songMenu(track,"online","");
-      }),42,42);
       tap(
           line,
           () -> {
@@ -2048,19 +2012,16 @@ public final class MainActivity extends Ui {
             });
         for (int i = 0; i < h.length(); i++) {
           String word = h.optString(i);
-          LinearLayout item = block(l,row());
-          add(item,icon(R.drawable.v_history,SOFT,20),24,24);
-          gap(item,12);
-          flex(item,one(word,15,WHITE,7));
-          tap(item,()->{
-            searchBox.setText(word);
-            searchBox.setSelection(word.length());
-            submit();
-          });
-          add(item,button(R.drawable.v_x,"Hapus pencarian "+word,SOFT,16,46,()->{
-            Core.change("forgetQuery","name",word);
-            results();
-          }),46,46);
+          rowEntry(
+              l,
+              R.drawable.v_history,
+              word,
+              "",
+              () -> {
+                searchBox.setText(word);
+                searchBox.setSelection(word.length());
+                submit();
+              });
         }
       }
       return;
@@ -2630,21 +2591,11 @@ public final class MainActivity extends Ui {
           Core.change("like", "id", id);
           draw(true);
         });
-    if (!Core.video(s)) {
-      boolean hidden = s.optBoolean("hidden");
-      option(l,hidden ? R.drawable.v_refresh_cw : R.drawable.v_minus,
-          hidden ? "Tampilkan di rekomendasi" : "Tidak tertarik",
-          "Koleksi dan antrean tetap sama", () -> {
-            Core.change("visibility","id",id,"hidden",!hidden);
-            draw(true);
-            toast(hidden ? "Rekomendasi dipulihkan" : "Disembunyikan dari rekomendasi");
-          });
-    }
     option(l, R.drawable.v_list_plus, "Tambah ke playlist", "", () -> chooseList(id));
     option(l, R.drawable.v_play, "Sampul video", "Pilih video dari HP · tanpa suara",
         () -> {
           motionId = id;
-          if (state.optBoolean("still") || saver) toast("Aktifkan animasi dan matikan mode hemat agar video tampil.");
+          if (state.optBoolean("still") ) toast("Aktifkan animasi agar video tampil.");
           pick(PICK_MOTION, "video/*");
         });
     if (Core.settings("motion").contains(id))
@@ -2843,7 +2794,7 @@ public final class MainActivity extends Ui {
     art.setElevation(dp(7));
     movingArt = art;
     String clip = Core.settings("motion").getString(currentId, null);
-    if (clip != null && canAnimate() && !saver) {
+    if (clip != null && canAnimate()) {
       art.setElevation(0f);
       motion = frame(stage, new MotionCover(this, Uri.parse(clip)), size, size, Gravity.CENTER);
       motion.setElevation(dp(8));
