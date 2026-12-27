@@ -336,3 +336,25 @@ fn queue_and_profile_restore_keep_preferences() {
     assert_eq!(restored.home(21,15)["greeting"],"Selamat malam");
     assert_eq!(restored.home(7,15)["recent"][0]["id"],"content://a");
 }
+
+#[test]
+fn large_collection_stays_unique_and_playable() {
+    let mut e = Engine::default();
+    let rows:Vec<_>=(0..5000).map(|n|json!({
+        "id":format!("ytm:https://www.youtube.com/watch?v={n:011}"),"title":"Test"
+    })).collect();
+    for _ in 0..2 {
+        e.dispatch(json!({"op":"syncImport","items":rows}));
+    }
+    assert_eq!(e.saved.favorites.len(),5000);
+    let page = e.dispatch(json!({"op":"browse","src":"fav","idsOnly":true,"offset":4950,"limit":150}));
+    assert_eq!(page["total"],5000);
+    assert_eq!(page["items"].as_array().unwrap().len(),50);
+    assert_eq!(page["items"][0],json!({"id":rows[4950]["id"]}));
+    e.dispatch(json!({"op":"play","src":"fav","id":rows[40]["id"]}));
+    e.prune();
+    assert_eq!(e.saved.videos.len(),5000);
+    e.dispatch(json!({"op":"collection","id":"second"}));
+    e.dispatch(json!({"op":"collection","id":""}));
+    assert_eq!(e.current(),rows[40]["id"].as_str().unwrap());
+}

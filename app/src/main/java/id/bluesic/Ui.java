@@ -334,9 +334,48 @@ abstract class Ui extends Activity {
     return v;
   }
 
-  ImageView cover(JSONObject s, int radius) {
+  // Draw a soft backdrop only in the unused space. The original stays proportional.
+  private static final class PlayerCover extends ImageView {
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final Rect dest = new Rect();
+    private Bitmap backdrop;
+    PlayerCover(Context context) {
+      super(context);
+      setScaleType(ScaleType.FIT_CENTER);
+    }
+    @Override public void setImageBitmap(Bitmap image) {
+      backdrop = null;
+      if (image != null && image.getWidth() != image.getHeight()) {
+        int side = Math.min(image.getWidth(),image.getHeight());
+        int w = Math.max(1,Math.round(12f*image.getWidth()/side));
+        int h = Math.max(1,Math.round(12f*image.getHeight()/side));
+        backdrop = Bitmap.createScaledBitmap(image,Math.min(48,w),Math.min(48,h),true);
+      }
+      super.setImageBitmap(image);
+    }
+    @Override protected void onDraw(Canvas canvas) {
+      if (backdrop != null) {
+        float scale = Math.max(getWidth()/(float)backdrop.getWidth(),getHeight()/(float)backdrop.getHeight());
+        int x = Math.round((getWidth()-backdrop.getWidth()*scale)*.5f);
+        int y = Math.round((getHeight()-backdrop.getHeight()*scale)*.5f);
+        dest.set(x,y,getWidth()-x,getHeight()-y);
+        canvas.drawBitmap(backdrop,null,dest,paint);
+        canvas.drawColor(0x75000000);
+      }
+      super.onDraw(canvas);
+    }
+  }
+
+  ImageView cover(JSONObject s, int radius) { return cover(s,radius,false); }
+
+  ImageView cover(JSONObject s, int radius, boolean full) {
     String id = Core.id(s);
-    ImageView v = art("mood" + Math.floorMod(id.hashCode(), 4) + ".webp", radius);
+    String fallback = "mood" + Math.floorMod(id.hashCode(),4) + ".webp";
+    ImageView v = full ? new PlayerCover(this) : art(fallback,radius);
+    if (full) {
+      round(v,radius);
+      v.setImageBitmap(asset(fallback));
+    }
     Bitmap cached = MediaFiles.cache.get(id);
     if (cached != null) v.setImageBitmap(cached);
     else if (id.startsWith("ytm:") && !s.optString("cover").isEmpty()) {

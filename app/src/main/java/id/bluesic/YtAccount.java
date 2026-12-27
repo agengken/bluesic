@@ -284,7 +284,7 @@ final class YtAccount {
   private static List<String> local(String src, String name) {
     List<String> out = new ArrayList<>();
     for (int at = 0; at < 5000; ) {
-      JSONObject batch = Core.run("browse", "src", src, "name", name, "offset", at, "limit", 150);
+      JSONObject batch = Core.run("browse", "src", src, "name", name, "offset", at, "limit", 150, "idsOnly", true);
       JSONArray items = batch.optJSONArray("items");
       if (items == null || items.length() == 0) break;
       for (int i = 0; i < items.length(); i++) {

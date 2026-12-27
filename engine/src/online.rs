@@ -75,8 +75,10 @@ impl Engine {
             self.saved.lists.entry(name).or_default()
         };
         // Video yang sama bisa beralamat music.youtube.com atau www.youtube.com.
+        let mut seen: std::collections::HashSet<String> =
+            target.iter().map(|x| video(x).to_owned()).collect();
         for id in ids {
-            if !target.iter().any(|x| video(x) == video(&id)) {
+            if seen.insert(video(&id).to_owned()) {
                 target.push(id);
             }
         }

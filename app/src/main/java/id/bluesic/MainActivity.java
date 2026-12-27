@@ -76,7 +76,6 @@ public final class MainActivity extends Ui {
   private boolean pageTransition, newCover;
   private String drawnPage = "", drawnTrack = "";
   private int direction;
-  private boolean artPlaying;
   private int tabIndex(String page) {
     return switch (page) {
       case "home" -> 0;
@@ -126,7 +125,7 @@ public final class MainActivity extends Ui {
         public void run() {
           if (active) {
             progress();
-            main.postDelayed(this, page("lyrics") ? 125 : 500);
+            main.postDelayed(this, page("lyrics") && service != null && service.playing ? 125 : 500);
           }
         }
       };
@@ -290,7 +289,6 @@ public final class MainActivity extends Ui {
     drawnTrack = currentId;
     if (movingArt != null) movingArt.animate().cancel();
     movingArt = null;
-    artPlaying = false;
     playerSource = null;
     ambience = null;
     lastWord = -1;
@@ -368,11 +366,6 @@ public final class MainActivity extends Ui {
       if (song != null && !page("queue")) mini();
       if (!page("queue")) {
         navigation();
-        LinearLayout controls = bottom;
-        viewport.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-          for (int i = 0; i < controls.getChildCount(); i++)
-            if (controls.getChildAt(i).getBackground() instanceof GlassLens lens) lens.onScroll();
-        });
         // Let artwork scroll behind the controls, keeping the last row reachable.
         ScrollView list = viewport;
         list.setClipToPadding(false);
@@ -437,7 +430,7 @@ public final class MainActivity extends Ui {
   }
 
   void progress() {
-    if (service == null || song == null) return;
+    if (service == null || song == null || (seek == null && lyricList == null && miniSub == null && playKey == null)) return;
     int t = service.song == null ? service.savedPosition(currentId) : service.displayPosition(),
         duration = service.song == null ? song.optInt("ms") : service.length();
     int part = PlaybackPolicy.scalePosition(t, duration, 1000);
@@ -454,22 +447,12 @@ public final class MainActivity extends Ui {
       else source = Streams.web(currentId) ? "Streaming" : "Di perangkat";
       if (!source.contentEquals(playerSource.getText())) playerSource.setText(source);
     }
-    if (movingArt != null && canAnimate() && artPlaying != service.playing) {
-      artPlaying = service.playing;
-      float scale = artPlaying ? 1f : .955f;
-      movingArt.animate().scaleX(scale).scaleY(scale).setDuration(260)
-          .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-    }
     if (movingArt != null && service.art != null && currentId.equals(Core.id(service.song))
         && movingArt.getTag() != service.art) {
       movingArt.setTag(service.art);
-      Drawable before = movingArt.getDrawable();
-      if (canAnimate() && !saver && before != null && !(before instanceof TransitionDrawable)) {
-        TransitionDrawable fadeIn = new TransitionDrawable(new Drawable[]{
-            before,new BitmapDrawable(getResources(),service.art)});
-        movingArt.setImageDrawable(fadeIn);
-        fadeIn.startTransition(240);
-      } else movingArt.setImageBitmap(service.art);
+      // Each image keeps its own aspect ratio, including non-square thumbnails.
+      movingArt.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      movingArt.setImageBitmap(service.art);
     }
     if (ambience!=null && service.art!=null && service.art!=lastPalette && currentId.equals(Core.id(service.song))) {
       lastPalette=service.art;
@@ -559,8 +542,7 @@ public final class MainActivity extends Ui {
 
   void navigation() {
     LinearLayout nav = block(bottom, row());
-    nav.setBackground(saver || !canAnimate() ? glass(32, alpha(panel, 222))
-        : new GlassLens(viewport, nav, glass(32, alpha(panel, 166)), dp(32)));
+    nav.setBackground(glass(32, alpha(panel, 232)));
     pad(nav, 5, 5);
     int[] icons = {
       R.drawable.v_house,
@@ -1253,8 +1235,7 @@ public final class MainActivity extends Ui {
 
   void mini() {
     LinearLayout glass = block(bottom, col());
-    glass.setBackground(saver || !canAnimate() ? glass(22, alpha(glow, 235))
-        : new GlassLens(viewport, glass, glass(22, alpha(glow, 180)), dp(22)));
+    glass.setBackground(glass(22, alpha(glow, 235)));
     glass.setElevation(dp(4));
     pad(glass, 10, 7);
     LinearLayout bar = block(glass, row());
@@ -2588,10 +2569,6 @@ public final class MainActivity extends Ui {
             }
             long now = android.os.SystemClock.uptimeMillis();
             if (now >= nextVisual) {
-              if (canAnimate() && !saver && service.playing && !service.buffering) {
-                float scale = 1f + .04f * (1f - (float) Math.cos(now * .0006));
-                stage.animate().scaleX(scale).scaleY(scale).setDuration(340).start();
-              }
               visual.sync(service);
               nextVisual = now + 300;
             }
@@ -2862,7 +2839,7 @@ public final class MainActivity extends Ui {
       stage.setBackground(glass(24,alpha(panel,140)));
       stage.setPadding(dp(8),dp(8),dp(8),dp(8));
     }
-    ImageView art = frame(stage, cover(song, corner), size, size, Gravity.CENTER);
+    ImageView art = frame(stage, cover(song, corner, true), size, size, Gravity.CENTER);
     art.setElevation(dp(7));
     movingArt = art;
     String clip = Core.settings("motion").getString(currentId, null);
@@ -2889,13 +2866,7 @@ public final class MainActivity extends Ui {
     }
     art.setContentDescription("Buka lirik. Ketuk dua kali untuk menyukai lagu.");
     tap(art, () -> go("lyrics"));
-    if (canAnimate() && motion == null) {
-      artPlaying = service != null && service.playing;
-      float scale = artPlaying ? 1f : .955f;
-      art.setScaleX(scale);
-      art.setScaleY(scale);
-    }
-    if (newCover && !pageTransition) enter(stage, coverDirection * 18, 0, .98f, 300);
+    if (newCover && !pageTransition) enter(stage, coverDirection * 18, 0, 1f, 270);
     coverDirection = 1;
     gap(body, 21);
     LinearLayout info = block(body, row());
@@ -3229,7 +3200,7 @@ public final class MainActivity extends Ui {
     rowEntry(
         body,
         R.drawable.v_disc_3,
-        "Animasi dan efek kaca",
+        "Animasi antarmuka",
         state.optBoolean("still") ? "Mati" : "Aktif",
         () -> {
           Core.change("still");

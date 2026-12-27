@@ -336,24 +336,26 @@ impl Engine {
     }
     fn prune(&mut self) {
         let s = &mut self.saved;
-        s.videos.retain(|id, _| {
-            s.downloads.contains(id)
-                || s.streams.contains(id)
-                || s.last == *id
-                || s.upcoming.contains(id)
-                || s.favorites.contains(id)
-                || s.other_collections.values().any(|c| {
-                    c.favorites.contains(id) || c.lists.values().any(|items| items.contains(id))
-                })
-                || s.recent.contains(id)
-                || s.lists.values().any(|items| items.contains(id))
-        });
-        self.tracks.retain(|id, t| {
-            t.local()
-                || self.queue.contains(id)
-                || s.videos.contains_key(id)
-                || self.net.contains(id)
-        });
+        let mut keep: HashSet<&String> = s.downloads.iter().chain(&s.streams)
+            .chain(&s.upcoming).chain(&s.favorites).chain(&s.recent)
+            .chain(s.lists.values().flatten()).collect();
+        keep.insert(&s.last);
+        for other in s.other_collections.values() {
+            keep.extend(&other.favorites);
+            keep.extend(other.lists.values().flatten());
+        }
+        s.videos.retain(|id, _| keep.contains(id));
+        let queued: HashSet<_> = self.queue.iter().chain(&self.net).collect();
+        self.tracks.retain(|id, t| t.local() || queued.contains(id) || s.videos.contains_key(id));
+    }
+    fn save_queue(&mut self) {
+        if self.scanned || self.queue.len() > 1 {
+            let left = self.cursor.saturating_sub(50);
+            self.saved.upcoming = self.queue.iter().skip(left).take(600).cloned().collect();
+            for k in self.saved.upcoming.clone() {
+                self.remember(&k);
+            }
+        }
     }
     fn dispatch(&mut self, a: Value) -> Value {
         let op = text(&a, "op");
@@ -387,6 +389,7 @@ impl Engine {
             }
             "collection" => {
                 if id != self.saved.account {
+                    self.save_queue();
                     let mut profiles = std::mem::take(&mut self.saved.other_collections);
                     let mut next = profiles.remove(id).unwrap_or_default();
                     // Older versions kept online metadata in the shared store.
@@ -435,13 +438,7 @@ impl Engine {
                 }
             }
             "save" => {
-                if self.scanned || !self.queue.is_empty() && self.queue.len() > 1 {
-                    let left = self.cursor.saturating_sub(50);
-                    self.saved.upcoming = self.queue.iter().skip(left).take(600).cloned().collect();
-                    for k in self.saved.upcoming.clone() {
-                        self.remember(&k);
-                    }
-                }
+                self.save_queue();
                 return json!({"data":serde_json::to_string(&self.saved).unwrap_or_default()});
             }
             "scan" => {
@@ -596,6 +593,16 @@ impl Engine {
             }
             "forgetQuery" => self.saved.history.retain(|q| q != name),
             "clearHistory" => self.saved.history.clear(),
+            "browse" if a["idsOnly"] == true && matches!(text(&a,"src"), "fav" | "list") => {
+                let ids = if text(&a,"src") == "fav" {
+                    self.saved.favorites.as_slice()
+                } else {
+                    self.saved.lists.get(name).map(Vec::as_slice).unwrap_or_default()
+                };
+                let items: Vec<_> = ids.iter().skip(num(&a,"offset")).take(num(&a,"limit").clamp(1,150))
+                    .map(|id| json!({"id":id})).collect();
+                return json!({"items":items,"total":ids.len()});
+            }
             "browse" => {
                 let list = self.ids(&a);
                 let offset = num(&a, "offset");

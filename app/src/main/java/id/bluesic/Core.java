@@ -64,14 +64,27 @@ final class Core {
     }
   }
 
+  // One writer preserves order and coalesces bursts of changes during account imports.
+  private static final java.util.concurrent.ExecutorService WRITER =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+  private static final java.util.concurrent.atomic.AtomicBoolean queued =
+      new java.util.concurrent.atomic.AtomicBoolean();
+
+  private static void saveSoon() {
+    if (!queued.compareAndSet(false,true)) return;
+    WRITER.execute(() -> {
+      queued.set(false);
+      String data = run("save").optString("data");
+      if (!data.isEmpty() && !data.equals(prefs.getString("state","")))
+        prefs.edit().putString("state",data).apply();
+    });
+  }
+
   static synchronized JSONObject change(String op, Object... args) {
     JSONObject result = run(op, args);
-    String data = run("save").optString("data");
-    if (!data.isEmpty() && !data.equals(prefs.getString("state", ""))) {
-      prefs.edit().putString("state", data).apply();
-      if (op.equals("syncImport") || op.equals("bindPlaylist") || op.equals("collection"))
-        collectionRevision++;
-    }
+    saveSoon();
+    if (op.equals("syncImport") || op.equals("bindPlaylist") || op.equals("collection"))
+      collectionRevision++;
     if (!result.has("error")) {
       switch (op) {
         case "like": case "add": case "create": case "rename": case "matchLocal":

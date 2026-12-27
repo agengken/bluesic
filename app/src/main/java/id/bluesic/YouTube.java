@@ -75,7 +75,8 @@ final class YouTube {
 
   static JSONObject resolve(JSONObject song, boolean saver) throws Exception {
     init();
-    StreamInfo info = StreamInfo.getInfo(ServiceList.YouTube, song.getString("url"));
+    StreamExtractor info = ServiceList.YouTube.getStreamExtractor(song.getString("url"));
+    info.fetchPage();
     AudioStream best = null;
     for (AudioStream a : info.getAudioStreams()) {
       if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
@@ -125,7 +126,13 @@ final class YouTube {
 
   /** Sampul besar untuk pemutar. */
   static android.graphics.Bitmap picture(String url) {
-    return load(url, 544);
+    String hd = url.replaceFirst("^(https://i[0-9]*[.]ytimg[.]com/vi/[A-Za-z0-9_-]{11}/)(?:default|mqdefault|hqdefault|sddefault|hq720)[.]jpg(?:[?].*)?$", "$1maxresdefault.jpg");
+    if (!hd.equals(url)) {
+      android.graphics.Bitmap large = load(hd,1280);
+      if (large != null && large.getWidth() >= 640) return large;
+    }
+    android.graphics.Bitmap large = load(url,1024);
+    return large != null ? large : load(url,0);
   }
 
   /** Sampul kecil untuk daftar: jauh lebih ringan. */
@@ -134,22 +141,33 @@ final class YouTube {
   }
 
   private static android.graphics.Bitmap load(String url, int size) {
-    String sized = url.replaceAll("=w\\d+-h\\d+", "=w" + size + "-h" + size);
-    android.graphics.Bitmap b = PICTURES.get(sized);
+    String sized = ArtworkSize.url(url,size);
+    String cacheKey = (size==160 ? "list:" : "player:") + sized;
+    android.graphics.Bitmap b = PICTURES.get(cacheKey);
     if (b != null) return b;
     try {
       HttpURLConnection c = (HttpURLConnection) new URL(sized).openConnection();
       c.setConnectTimeout(8000);
       c.setReadTimeout(8000);
       try (InputStream in = c.getInputStream()) {
-        b = android.graphics.BitmapFactory.decodeStream(in);
+        byte[] body = MediaFiles.read(in, 6 * 1024 * 1024);
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(body,0,body.length,opts);
+        int edge = Math.max(opts.outWidth,opts.outHeight);
+        if (edge <= 0 || edge > 16384) return null;
+        int max = size==160 ? 320 : 1440;
+        opts.inJustDecodeBounds = false;
+        opts.inSampleSize = 1;
+        while (edge / opts.inSampleSize > max) opts.inSampleSize *= 2;
+        b = android.graphics.BitmapFactory.decodeByteArray(body,0,body.length,opts);
       } finally {
         c.disconnect();
       }
     } catch (Exception e) {
       return null;
     }
-    if (b != null) PICTURES.put(sized, b);
+    if (b != null) PICTURES.put(cacheKey, b);
     return b;
   }
 
