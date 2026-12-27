@@ -56,6 +56,17 @@ final class PlaybackPolicy {
     void clear() { target = sent = -1; }
   }
 
+  private static final java.util.regex.Pattern FORMAT =
+      java.util.regex.Pattern.compile("[?&]itag=([0-9]+)(?:&|$)");
+
+  static int sourceRank(String failed, String candidate, boolean m4a, boolean automatic) {
+    if (failed.isEmpty()) return automatic && m4a ? 1 : 0;
+    if (failed.equals(candidate)) return 0;
+    java.util.regex.Matcher old = FORMAT.matcher(failed), next = FORMAT.matcher(candidate);
+    boolean different = old.find() && next.find() && !old.group(1).equals(next.group(1));
+    return 1 + (different ? 2 : 0) + (m4a ? 1 : 0);
+  }
+
   static int retryDelay(int attempt) {
     if (attempt < 0 || attempt >= 1) return -1;
     return 750;

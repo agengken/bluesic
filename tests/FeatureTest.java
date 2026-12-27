@@ -6,6 +6,14 @@ import java.util.concurrent.*;
 
 public class FeatureTest {
   public static void main(String[] args) throws Exception {
+    String prior = "https://example.invalid/media?itag=140&v=1";
+    int same = PlaybackPolicy.sourceRank(prior,prior,true,true);
+    int renewed = PlaybackPolicy.sourceRank(prior,prior+"2",true,true);
+    int other = PlaybackPolicy.sourceRank(prior,prior.replace("140","251"),false,true);
+    if (same >= renewed || renewed >= other || PlaybackPolicy.sourceRank("",prior,true,false)!=0)
+      throw new AssertionError("Retry format priority");
+    if (PlaybackPolicy.resumeTarget(65000,287000)!=65000)
+      throw new AssertionError("Restore 1:05");
     PlaybackPolicy.Links links = new PlaybackPolicy.Links();
     String url = "https://example.invalid/audio?expire=200";
     links.put("a",url,1000);

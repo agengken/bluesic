@@ -60,6 +60,78 @@ final class Streams {
     return f != null && f.length() > 0 ? f : null;
   }
 
+  // The media framework requests byte offsets on its reader thread. Keep one
+  // bounded window so seeking does not require downloading the preceding audio.
+  static final class WindowSource extends android.media.MediaDataSource {
+    private final java.net.URL url;
+    private final byte[] data = new byte[256 * 1024];
+    private long start = -1, length = -1;
+    private int count;
+    private volatile boolean closed;
+    private volatile java.net.HttpURLConnection active;
+
+    WindowSource(String address) throws IOException { url = new java.net.URL(address); }
+
+    private void fetch(long at) throws IOException {
+      java.net.HttpURLConnection c = (java.net.HttpURLConnection) url.openConnection();
+      active = c;
+      count = 0;
+      try {
+        if (closed) throw new IOException("Closed");
+        c.setConnectTimeout(4000);
+        c.setReadTimeout(5000);
+        c.setRequestProperty("Accept-Encoding","identity");
+        c.setRequestProperty("Range","bytes=" + at + "-" + (at + data.length - 1));
+        int code = c.getResponseCode();
+        if (code != 206) throw new IOException("HTTP " + code);
+        String header = c.getHeaderField("Content-Range");
+        java.util.regex.Matcher range = java.util.regex.Pattern
+            .compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header == null ? "" : header);
+        if (!range.matches() || Long.parseLong(range.group(1)) != at)
+          throw new IOException("Invalid range");
+        long end = Long.parseLong(range.group(2)), total = Long.parseLong(range.group(3));
+        if (end < at || end >= total || end-at >= data.length || (length >= 0 && length != total))
+          throw new IOException("Inconsistent range");
+        int wanted = (int)(end-at+1);
+        try (DataInputStream in = new DataInputStream(c.getInputStream())) {
+          in.readFully(data,0,wanted);
+        }
+        length = total;
+        start = at;
+        count = wanted;
+      } catch (NumberFormatException invalid) {
+        throw new IOException("Invalid offset",invalid);
+      } finally {
+        active = null;
+        c.disconnect();
+      }
+    }
+
+    @Override public synchronized long getSize() throws IOException {
+      if (closed) throw new IOException("Closed");
+      if (length < 0) fetch(0);
+      return length;
+    }
+
+    @Override public synchronized int readAt(long at, byte[] out, int offset, int size)
+        throws IOException {
+      if (closed || at < 0) throw new IOException("Invalid read");
+      if (size == 0) return 0;
+      if (at >= getSize()) return -1;
+      if (at < start || at-start >= count) fetch(at);
+      int index = (int)(at-start);
+      int n = Math.min(count-index,size);
+      System.arraycopy(data,index,out,offset,n);
+      return n;
+    }
+
+    @Override public void close() {
+      closed = true;
+      java.net.HttpURLConnection c = active;
+      if (c != null) c.disconnect();
+    }
+  }
+
   static void source(Context c, MediaPlayer p, JSONObject s) throws Exception {
     String id = Core.id(s);
     File saved = id.startsWith("ytm:") ? cached(c, s) : null;
@@ -68,6 +140,17 @@ final class Streams {
       return;
     }
     if (s.has("stream")) {
+      if (id.startsWith("ytm:") && s.optBoolean("rangeRetry")) {
+        WindowSource source = new WindowSource(s.getString("stream"));
+        try {
+          source.getSize();
+          p.setDataSource(source);
+          return;
+        } catch (IOException unsupported) {
+          source.close();
+          // Servers without byte ranges still work with Android's URL reader.
+        }
+      }
       p.setDataSource(s.getString("stream"));
       return;
     }

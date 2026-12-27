@@ -82,27 +82,35 @@ final class YouTube {
     String url = song.optString("url");
     if (url.isEmpty() && Core.id(song).startsWith("ytm:")) url = Core.id(song).substring(4);
     if (url.isEmpty()) throw new IOException("Alamat lagu kosong");
+    // Resolve only the audio list. Extra metadata can fail independently.
+    Lookup task = lookup.get();
+    String failed = task == null ? "" : task.failedStream;
     List<AudioStream> streams;
-    if (alternate) {
+    if (alternate && failed.isEmpty()) {
       streams = StreamInfo.getInfo(ServiceList.YouTube,url).getAudioStreams();
     } else {
       StreamExtractor info = ServiceList.YouTube.getStreamExtractor(url);
       info.fetchPage();
       streams = info.getAudioStreams();
     }
-    AudioStream best = null, other = null;
+    AudioStream best = null;
+    int bestRank = -1;
     for (AudioStream a : streams) {
-      if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) continue;
-      if (best == null || PlaybackPolicy.prefer(a.getAverageBitrate(),best.getAverageBitrate(),automatic)) {
-        other = best;
+      if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP
+          || a.getContent() == null || !a.getContent().startsWith("https://")) continue;
+      int rank = PlaybackPolicy.sourceRank(failed, a.getContent(),
+          a.getFormat() == MediaFormat.M4A, automatic);
+      if (rank > bestRank || (rank == bestRank && PlaybackPolicy.prefer(
+          a.getAverageBitrate(),best.getAverageBitrate(),automatic))) {
+        bestRank = rank;
         best = a;
-      } else if (other == null || PlaybackPolicy.prefer(a.getAverageBitrate(),other.getAverageBitrate(),automatic)) {
-        other = a;
       }
     }
-    if (alternate && other != null) best = other;
     if (best == null) throw new IOException("Tidak ada audio yang bisa diputar");
-    return new JSONObject(song.toString()).put("stream", best.getContent());
+    JSONObject result = new JSONObject(song.toString()).put("stream", best.getContent());
+    if (alternate && !failed.isEmpty()) result.put("rangeRetry",true);
+    else result.remove("rangeRetry");
+    return result;
   }
 
   static JSONObject find(String title, String artist) throws Exception {
@@ -197,6 +205,7 @@ final class YouTube {
   // Scope cancellation and shorter network timeouts to playback lookups only.
   private static final ThreadLocal<Lookup> lookup = new ThreadLocal<>();
   static final class Lookup {
+    String failedStream = "";
     volatile boolean cancelled;
     volatile HttpURLConnection connection;
     JSONObject run(JSONObject track, boolean automatic, boolean alternate) throws Exception {

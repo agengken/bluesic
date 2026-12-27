@@ -149,15 +149,15 @@ public final class PlayerService extends Service {
     if (t == null) return;
     int saved = savedPosition(Core.id(t));
     attempts = 0;
-    startAt(t, 0);
-    resumePosition = saved;
+    failedStream = "";
+    openTrack(t, 0, saved);
   }
 
   boolean buffering;
   int buffered;
   final Runnable timeout =
       () -> {
-        if (audio != null && !ready) playbackError();
+        if (audio != null && !ready) playbackError("Pembukaan audio terlalu lama");
       };
 
   String preparationLabel() {
@@ -178,13 +178,16 @@ public final class PlayerService extends Service {
     boolean heard = counted;
     JSONObject track = song;
     if (Core.id(track).startsWith("ytm:")) track.remove("stream");
-    startAt(track, 0);
-    resumePosition = saved;
+    openTrack(track, 0, saved);
     counted = heard;
   }
 
-  void playbackError() {
+  void playbackError() { playbackError("Pemutar gagal membuka audio"); }
+
+  private void playbackError(String reason) {
     if (activeKey != null) links.remove(activeKey);
+    if (song != null && song.has("stream") && Core.id(song).startsWith("ytm:"))
+      failedStream = song.optString("stream");
     if (retryWaiting) return;
     if (!pending && !playing) {
       stopPlayer();
@@ -192,7 +195,7 @@ public final class PlayerService extends Service {
     }
     int delay = PlaybackPolicy.retryDelay(attempts);
     if (delay >= 0 && networkTrack() && !listening.guest) {
-      int saved = ready ? lastGood : resumePosition;
+      int saved = scrub.target >= 0 ? scrub.target : (ready ? lastGood : resumePosition);
       boolean heard = counted;
       attempts++;
       ytToken++;
@@ -207,7 +210,7 @@ public final class PlayerService extends Service {
     }
     String message =
         Streams.web(Core.id(song)) || Core.id(song).startsWith("ytm:")
-            ? "Sumber audio tidak merespons. Coba lagu lain atau periksa koneksi."
+            ? reason + ". Coba putar lagi."
             : "Tidak bisa membaca lagu. Periksa izin musik atau pindai ulang.";
     fail(message);
   }
@@ -263,6 +266,7 @@ public final class PlayerService extends Service {
   private YouTube.Lookup currentLookup, warming;
   private final PlaybackPolicy.Links links = new PlaybackPolicy.Links();
   private String activeKey;
+  private String failedStream = "";
   private boolean checkedNext;
   private static final java.util.concurrent.ExecutorService WARM =
       java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -302,7 +306,7 @@ public final class PlayerService extends Service {
     });
   }
   private final Runnable resolveTimeout = () -> {
-    if (pending && resolving != null) playbackError();
+    if (pending && resolving != null) playbackError("Pencarian audio melewati batas waktu");
   };
 
   private void openSource(MediaPlayer player, JSONObject track) {
@@ -391,7 +395,7 @@ public final class PlayerService extends Service {
   void wire(MediaPlayer p) {
     p.setOnErrorListener(
         (mp, what, extra) -> {
-          if (mp == audio) playbackError();
+          if (mp == audio) playbackError("Gagal membaca audio (" + what + "/" + extra + ")");
           else if (mp == ahead) {
             String id = prepareId;
             cancelNext();
@@ -826,6 +830,7 @@ public final class PlayerService extends Service {
     stopForeground(STOP_FOREGROUND_REMOVE);
     foreground = false;
     song = null;
+    failedStream = "";
     art = notificationArt = null;
     lyric = "";
     MusicWidget.update(this, null, false);
@@ -865,15 +870,22 @@ public final class PlayerService extends Service {
   }
 
   void startAt(JSONObject s, long when) {
+    failedStream = "";
+    openTrack(s, when, 0);
+  }
+
+  // Publish the target together with the track, even for a synchronous cache hit.
+  private void openTrack(JSONObject s, long when, int targetMs) {
     if (s == null || Core.video(s)) return;
     if (Core.id(s).startsWith("ytm:") && s.optString("stream").isEmpty()
         && Streams.cached(this, s) == null) {
-      resolveYt(s, when);
+      resolveYt(s, when, targetMs);
       return;
     }
     ytToken++;
     handler.removeCallbacks(shutdown);
     discard();
+    resumePosition = targetMs;
     song = s;
     playbackProfile=Core.profile();
     anchor = when;
@@ -1048,9 +1060,10 @@ public final class PlayerService extends Service {
   }
 
   int ytToken;
-  private void resolveYt(JSONObject item, long when) {
+  private void resolveYt(JSONObject item, long when, int targetMs) {
     int token = ++ytToken;
     discard();
+    resumePosition = targetMs;
     song = item;
     playbackProfile=Core.profile();
     pending = true;
@@ -1063,8 +1076,9 @@ public final class PlayerService extends Service {
     if (cached != null) {
       try {
         JSONObject found = new JSONObject(item.toString()).put("stream",cached);
-        startAt(found,when);
-        activeKey = key;
+        openTrack(found,when,targetMs);
+        if (audio != null && song == found) activeKey = key;
+        else links.remove(key);
         return;
       } catch (org.json.JSONException invalid) { links.remove(key); }
     }
@@ -1072,6 +1086,7 @@ public final class PlayerService extends Service {
     YouTube.Lookup job = new YouTube.Lookup();
     currentLookup = job;
     boolean alternate = attempts == 1;
+    job.failedStream = alternate ? failedStream : "";
     resolving = PLAY.submit(
         () -> {
           try {
@@ -1085,19 +1100,21 @@ public final class PlayerService extends Service {
                   boolean shouldPlay = pending;
                   int saved = resumePosition;
                   boolean heard = counted;
-                  startAt(found, when);
+                  openTrack(found, when, saved);
+                  if (song != found || audio == null) return;
                   if (audio != null && song == found) {
                     activeKey = key;
                     links.put(key,found.optString("stream"),System.currentTimeMillis());
                   }
                   counted = heard;
                   pending = shouldPlay;
-                  resumePosition = saved;
+
                 });
           } catch (Throwable e) {
             handler.post(
                 () -> {
-                  if (token == ytToken && playbackProfile.equals(Core.profile())) playbackError();
+                  if (token == ytToken && playbackProfile.equals(Core.profile()))
+                    playbackError("Gagal mencari audio (" + e.getClass().getSimpleName() + ")");
                 });
           }
         });
