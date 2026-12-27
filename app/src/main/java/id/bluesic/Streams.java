@@ -81,7 +81,8 @@ final class Streams {
         c.setConnectTimeout(4000);
         c.setReadTimeout(5000);
         c.setRequestProperty("Accept-Encoding","identity");
-        c.setRequestProperty("Range","bytes=" + at + "-" + (at + data.length - 1));
+        int window = length < 0 ? 32768 : data.length;
+        c.setRequestProperty("Range","bytes=" + at + "-" + (at + window - 1));
         int code = c.getResponseCode();
         if (code != 206) throw new IOException("HTTP " + code);
         String header = c.getHeaderField("Content-Range");

@@ -279,6 +279,59 @@ public final class PlayerService extends Service {
     return Core.profile() + "|" + automatic + "|" + Core.id(track);
   }
 
+  // Ownership moves from the Home screen to the player when the card is tapped.
+  // Only the main looper changes the map or commits a resolved link.
+  private static final class CardLink {
+    final YouTube.Lookup lookup = new YouTube.Lookup();
+    final java.util.concurrent.FutureTask<String> result;
+    CardLink(JSONObject card, boolean automatic) {
+      result = new java.util.concurrent.FutureTask<>(() ->
+          lookup.run(card,automatic,false).getString("stream"));
+    }
+    void cancel() { lookup.cancel(); result.cancel(true); }
+  }
+  private final java.util.Map<String,CardLink> cards = new java.util.HashMap<>();
+  private long lastCardsTime = -60000;
+  private String lastCardsKey = "";
+
+  void cancelCards() {
+    for(CardLink link : cards.values()) link.cancel();
+    cards.clear();
+  }
+
+  void prepareCards(JSONArray items) {
+    if(items==null || playing || pending || listening.active() || items.length()==0) return;
+    boolean automatic = automaticQuality();
+    String group = linkKey(items.optJSONObject(0),automatic) + "|" + Core.id(items.optJSONObject(1));
+    long now = SystemClock.elapsedRealtime();
+    if(group.equals(lastCardsKey) && now-lastCardsTime<30000) return;
+    lastCardsKey=group;
+    lastCardsTime=now;
+    cancelCards();
+    for(int i=0;i<Math.min(2,items.length());i++) {
+      JSONObject card=items.optJSONObject(i);
+      if(card==null || Core.video(card) || !Core.id(card).startsWith("ytm:")) continue;
+      String key=linkKey(card,automatic);
+      if(cards.containsKey(key) || links.get(key,System.currentTimeMillis())!=null)continue;
+      CardLink task=new CardLink(card,automatic);
+      cards.put(key,task);
+      handler.postDelayed(()->{
+        if(cards.get(key)==task){ cards.remove(key); task.cancel(); }
+      },9000);
+      CARD_POOL.execute(()->{
+        task.result.run();
+        handler.post(()->{
+          if(cards.get(key)!=task)return;
+          cards.remove(key);
+          try { links.put(key,task.result.get(),System.currentTimeMillis()); }
+          catch(Exception ignored) { /* A later tap will request a fresh URL. */ }
+        });
+      });
+    }
+  }
+  private static final java.util.concurrent.ExecutorService CARD_POOL =
+      java.util.concurrent.Executors.newFixedThreadPool(2);
+
   private void warmNext() {
     checkedNext = true;
     JSONObject next = Core.run("nextUp").optJSONObject("track");
@@ -779,6 +832,7 @@ public final class PlayerService extends Service {
   }
 
   void discard() {
+    cancelCards();
     handler.removeCallbacks(sendSeek);
     handler.removeCallbacks(seekExpired);
     scrub.clear();
@@ -1062,6 +1116,9 @@ public final class PlayerService extends Service {
   int ytToken;
   private void resolveYt(JSONObject item, long when, int targetMs) {
     int token = ++ytToken;
+    boolean automatic = automaticQuality();
+    String key = linkKey(item,automatic);
+    CardLink picked = attempts == 0 ? cards.remove(key) : null;
     discard();
     resumePosition = targetMs;
     song = item;
@@ -1070,10 +1127,9 @@ public final class PlayerService extends Service {
     art = notificationArt = null;
     signal();
     handler.removeCallbacks(shutdown);
-    boolean automatic = automaticQuality();
-    String key = linkKey(item,automatic);
     String cached = attempts == 0 ? links.get(key,System.currentTimeMillis()) : null;
     if (cached != null) {
+      if (picked != null) picked.cancel();
       try {
         JSONObject found = new JSONObject(item.toString()).put("stream",cached);
         openTrack(found,when,targetMs);
@@ -1083,14 +1139,19 @@ public final class PlayerService extends Service {
       } catch (org.json.JSONException invalid) { links.remove(key); }
     }
     handler.postDelayed(resolveTimeout, 9000);
-    YouTube.Lookup job = new YouTube.Lookup();
+    YouTube.Lookup job = picked == null || cached != null ? new YouTube.Lookup() : picked.lookup;
     currentLookup = job;
     boolean alternate = attempts == 1;
     job.failedStream = alternate ? failedStream : "";
     resolving = PLAY.submit(
         () -> {
           try {
-            JSONObject found = job.run(item, automatic, alternate);
+            JSONObject found;
+            if (picked != null && cached == null) {
+              // The worker waits for the existing lookup, never the UI thread.
+              String address = picked.result.get();
+              found = new JSONObject(item.toString()).put("stream",address);
+            } else found = job.run(item, automatic, alternate);
             handler.post(
                 () -> {
                   if (token != ytToken || !playbackProfile.equals(Core.profile())) return;

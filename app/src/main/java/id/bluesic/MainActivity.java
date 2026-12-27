@@ -76,7 +76,7 @@ public final class MainActivity extends Ui {
 
   private boolean pageTransition, newCover;
   private String drawnPage = "", drawnTrack = "";
-  private int direction;
+  private int direction, previousTab = -1;
   private int tabIndex(String page) {
     return switch (page) {
       case "home" -> 0;
@@ -110,6 +110,7 @@ public final class MainActivity extends Ui {
           service = ((PlayerService.LocalBinder) binder).service();
           service.listener = MainActivity.this::onSignal;
           tryResume();
+          scheduleCards();
           onSignal();
         }
 
@@ -157,6 +158,7 @@ public final class MainActivity extends Ui {
   protected void onResume() {
     super.onResume();
     active = true;
+    scheduleCards();
     tryResume();
     YtAccount.resume(collectionUpdated);
     if (drawnRevision != Core.collectionRevision || !Core.profile().equals(lastProfile)) collectionUpdated.run();
@@ -169,6 +171,8 @@ public final class MainActivity extends Ui {
 
   protected void onPause() {
     active = false;
+    main.removeCallbacks(warmCards);
+    if(service!=null) service.cancelCards();
     motionLyrics.stop();
     if (service != null && service.playing) service.checkpoint();
     YtAccount.pause(collectionUpdated);
@@ -232,6 +236,7 @@ public final class MainActivity extends Ui {
 
   void draw(boolean keep) {
     if (isFinishing() || isDestroyed()) return;
+    if (!page("home") && service!=null) service.cancelCards();
     translationJob++;
     mixTicket++;
     if (!Core.profile().equals(this.lastProfile)) {
@@ -272,6 +277,7 @@ public final class MainActivity extends Ui {
     pageTransition = !drawnPage.equals(route.page);
     newCover = !drawnTrack.equals(currentId);
     int oldTab = tabIndex(drawnPage), newTab = tabIndex(route.page);
+    previousTab = oldTab;
     direction = oldTab < 0 || newTab < 0 ? 0 : Integer.compare(newTab, oldTab);
     drawnPage = route.page;
     drawnTrack = currentId;
@@ -303,7 +309,7 @@ public final class MainActivity extends Ui {
     halo.setBackground(wash);
     if (full && state.optBoolean("ambient")) {
       ambience = halo;
-      if (themeTint != 0) halo.setBackground(playerGradient(themeTint));
+      if (themeTint != 0 && currentId.equals(tintTrack)) halo.setBackground(playerGradient(themeTint));
     }
     frame(root, halo, FULL, full ? Math.max(height() - 80, 350) : 340, Gravity.TOP);
     LinearLayout layout =
@@ -464,7 +470,7 @@ public final class MainActivity extends Ui {
       boolean changed = !currentId.equals(tintTrack) || themeTint != color;
       themeTint = color;
       tintTrack = currentId;
-      Drawable next = playerGradient(color);
+      Drawable next = ambientCover(service.art,color);
       if (canAnimate() && changed) {
         TransitionDrawable blend = new TransitionDrawable(new Drawable[]{ambience.getBackground(),next});
         blend.setCrossFadeEnabled(true);
@@ -540,8 +546,10 @@ public final class MainActivity extends Ui {
   }
 
   void navigation() {
-    LinearLayout nav = block(bottom, row());
-    nav.setBackground(glass(32, alpha(panel, 232)));
+    boolean homeTab = page("home");
+    LinearLayout nav = block(bottom, homeTab ? row() :
+        new GlassTabs(pageTransition ? previousTab : -1,tabIndex(route.page)));
+    nav.setBackground(homeTab ? glass(32,alpha(panel,232)) : liquid(32,alpha(panel,239)));
     pad(nav, 5, 5);
     int[] icons = {
       R.drawable.v_house,
@@ -557,7 +565,7 @@ public final class MainActivity extends Ui {
       LinearLayout wrap = add(nav, col(), 0, 51, 1);
       wrap.setGravity(Gravity.CENTER);
       wrap.setSelected(on);
-      if (on) {
+      if (on && homeTab) {
         wrap.setBackground(glass(25, alpha(accent, 38)));
         if (pageTransition) enter(wrap, -6 * direction, 0, .94f, 215);
       }
@@ -717,6 +725,11 @@ public final class MainActivity extends Ui {
       @Override public boolean onDown(MotionEvent e){return true;}
       @Override public boolean onSingleTapUp(MotionEvent e){return v.performClick();}
       @Override public boolean onFling(MotionEvent a,MotionEvent b,float vx,float vy){
+        if(a!=null && vy < -dp(320) && -vy>Math.abs(vx) && a.getY()-b.getY()>dp(32)) {
+          feedback(v);
+          go("player");
+          return true;
+        }
         if(a==null || Math.abs(vx)<=Math.abs(vy) || Math.abs(b.getX()-a.getX())<dp(42))return false;
         feedback(v);
         swipeTrack(vx<0);
@@ -892,8 +905,20 @@ public final class MainActivity extends Ui {
     return Core.run("home", "value", Calendar.getInstance().get(Calendar.HOUR_OF_DAY));
   }
 
+  private JSONArray visibleCards;
+  private final Runnable warmCards = () -> {
+    if(active && page("home") && service!=null && Core.profile().equals(lastProfile)
+        && viewport!=null && viewport.getScrollY()==0) service.prepareCards(visibleCards);
+  };
+  private void scheduleCards() {
+    main.removeCallbacks(warmCards);
+    if(page("home")) main.postDelayed(warmCards,200);
+  }
+
   void home() {
     JSONObject model = homeModel();
+    visibleCards = model.optJSONArray("warm");
+    scheduleCards();
     LinearLayout top = block(body, row());
     add(top, art("icon.png", 16), 43, 43);
     gap(top, 10);
@@ -1216,7 +1241,7 @@ public final class MainActivity extends Ui {
 
   void mini() {
     LinearLayout glass = block(bottom, col());
-    glass.setBackground(glass(22, alpha(glow, 235)));
+    glass.setBackground(page("home") ? glass(22,alpha(glow,235)) : liquid(25,alpha(glow,244)));
     glass.setElevation(dp(4));
     pad(glass, 10, 7);
     LinearLayout bar = block(glass, row());
@@ -1463,10 +1488,14 @@ public final class MainActivity extends Ui {
     add(heading, button(R.drawable.v_link, "Tambah tautan", WHITE, 21, 44, this::addLink), 44, 44);
     LinearLayout group = block(body, row());
     searchBox = input(online ? "Musik, genre, atau tautan" : "Judul, artis, atau album", query);
-    add(group, searchBox, 0, 50, 1);
+    group.setBackground(liquid(29,alpha(panel,225)));
+    pad(group,5,5);
+    searchBox.setBackground(null);
+    pad(searchBox,12,6);
+    add(group, searchBox, 0, 48, 1);
     gap(group, 9);
     ImageView submit = button(R.drawable.v_search, "Mulai pencarian", INK, 23, 48, () -> submit());
-    submit.setBackground(shape(accent, 18, 0));
+    submit.setBackground(gradient(WHITE,accent,24));
     add(group, submit, 48, 48);
     searchBox.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
     searchBox.setOnEditorActionListener(
@@ -2106,7 +2135,7 @@ public final class MainActivity extends Ui {
     for (int i = 0; i < ids.length; i++) {
       String choice = ids[i];
       if (choice.equals(route.src)) selected = i;
-      add(
+      LinearLayout filter = add(
           cards,
           pill(
               0,
@@ -2120,6 +2149,8 @@ public final class MainActivity extends Ui {
               }),
           WRAP,
           39);
+      filter.setSelected(choice.equals(route.src));
+      filter.setBackground(choice.equals(route.src) ? gradient(WHITE,accent,24) : liquid(24,panel));
       gap(cards, 8);
     }
     if (selected >= 2) {
@@ -2780,6 +2811,12 @@ public final class MainActivity extends Ui {
   }
 
   void player() {
+    View handle = block(body,new View(this));
+    LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(dp(40),dp(4));
+    grip.gravity = Gravity.CENTER_HORIZONTAL;
+    handle.setLayoutParams(grip);
+    handle.setBackground(shape(alpha(WHITE,95),3,0));
+    gap(body,6);
     LinearLayout bar = block(body, row());
     add(
         bar,
@@ -2798,6 +2835,24 @@ public final class MainActivity extends Ui {
         button(R.drawable.v_ellipsis, "Opsi lagu", WHITE, 25, 46, () -> songMenu(song, "", "")),
         46,
         46);
+    bar.getChildAt(0).setBackground(liquid(23,alpha(panel,212)));
+    bar.getChildAt(bar.getChildCount()-1).setBackground(liquid(23,alpha(panel,212)));
+    GestureDetector collapse=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+      @Override public boolean onDown(MotionEvent e){return true;}
+      @Override public boolean onSingleTapUp(MotionEvent e){return now.performClick();}
+      @Override public boolean onFling(MotionEvent a,MotionEvent b,float vx,float vy){
+        if(a==null || vy<dp(320) || vy<Math.abs(vx) || b.getY()-a.getY()<dp(34))return false;
+        onBackPressed();
+        return true;
+      }
+    });
+    now.setOnTouchListener((view,event)->{
+      int action=event.getActionMasked();
+      if(action==MotionEvent.ACTION_DOWN) view.getParent().requestDisallowInterceptTouchEvent(true);
+      if(action==MotionEvent.ACTION_CANCEL || action==MotionEvent.ACTION_UP)
+        view.getParent().requestDisallowInterceptTouchEvent(false);
+      return collapse.onTouchEvent(event);
+    });
     int design=experience().getInt("design",0);
     int size = Math.min(design==2?190:420, Math.min(width() - 64, Math.max(166, height() - 472)));
     int corner=design==1?size/2:design==2?12:24;
@@ -2891,7 +2946,7 @@ public final class MainActivity extends Ui {
     gap(body, 7);
     LinearLayout controls = block(body, row());
     controls.setGravity(Gravity.CENTER);
-    controls.setBackground(glass(40, alpha(panel, 115)));
+    controls.setBackground(liquid(40,alpha(panel,218)));
     pad(controls, width() >= 340 ? 10 : 3, 7);
     boolean sh = state.optBoolean("shuffle");
     add(
@@ -2949,7 +3004,7 @@ public final class MainActivity extends Ui {
     gap(body, 18);
     LinearLayout band = add(body, row(), FULL, 48);
     pad(band, 15, 0);
-    band.setBackground(glass(24, alpha(accent, 18)));
+    band.setBackground(liquid(24,alpha(panel,214)));
     add(band, icon(R.drawable.v_text_quote, accent, 20), 20, 20);
     gap(band, 10);
     lyricHint = flex(band, one("Lihat lirik", 13.5f, accent, 7));
@@ -2957,6 +3012,8 @@ public final class MainActivity extends Ui {
     tap(band, () -> go("lyrics"));
     gap(body, 12);
     LinearLayout options = block(body, row());
+    options.setBackground(liquid(26,alpha(panel,218)));
+    pad(options,4,6);
     special(options, R.drawable.v_sliders_horizontal, "Suara", this::soundMenu);
     special(options,R.drawable.v_sparkles,"Space",this::ambientMode);
     special(
@@ -2972,7 +3029,7 @@ public final class MainActivity extends Ui {
       section(body, "Berikutnya", "Antrean", () -> go("queue"));
       LinearLayout next = block(body, row());
       pad(next, 10, 10);
-      next.setBackground(shape(panel, 17, 0));
+      next.setBackground(liquid(22,panel));
       add(next, cover(up, 10), 45, 45);
       gap(next, 12);
       LinearLayout note = flex(next, col());
@@ -3414,7 +3471,9 @@ public final class MainActivity extends Ui {
         44,
         44);
     LinearLayout label = block(body, row());
-    add(label, cover(song, 12), 48, 48);
+    label.setBackground(liquid(25,alpha(panel,226)));
+    pad(label,10,9);
+    add(label, cover(song, 14), 48, 48);
     gap(label, 12);
     LinearLayout meta = flex(label, col());
     block(meta, one(song.optString("title"), 15, WHITE, 8));
@@ -3460,7 +3519,10 @@ public final class MainActivity extends Ui {
       block(body, text("Lirik teks · Gulir untuk membaca", 13, SOFT, 6));
     following = true;
     words = new ScrollView(this);
-    add(body, words, FULL, Math.max(220, height() - 216));
+    words.setVerticalScrollBarEnabled(false);
+    words.setVerticalFadingEdgeEnabled(true);
+    words.setFadingEdgeLength(dp(28));
+    add(body, words, FULL, Math.max(220, height() - 238));
     lyricList = col();
     words.addView(lyricList);
     pad(lyricList, 4, 10);
@@ -3471,7 +3533,8 @@ public final class MainActivity extends Ui {
       TextView tx = text("", 21, ms < 0 ? WHITE : SOFT, 8);
       tx.setTag(original);
       tx.setText(lyricText(original));
-      pad(tx, 0, 9);
+      tx.setLineSpacing(dp(2),1f);
+      pad(tx, 0, 11);
       if (ms >= 0)
         tap(
             tx,
@@ -3499,7 +3562,8 @@ public final class MainActivity extends Ui {
         });
     if (lines.optJSONObject(0).optLong("ms") >= 0) {
       TextView sync = center(text("Ikuti baris aktif", 13, accent, 8));
-      add(body, sync, FULL, 42);
+      sync.setBackground(liquid(23,alpha(panel,220)));
+      add(body, sync, FULL, 46);
       tap(
           sync,
           () -> {

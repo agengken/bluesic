@@ -194,6 +194,80 @@ abstract class Ui extends Activity {
         new android.graphics.drawable.Drawable[] {shape(base, r, 0), shine});
   }
 
+  // A pill with opposing highlights. Draw the rim at device resolution.
+  Drawable liquid(int radius, int color) {
+    GradientDrawable rim = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        new int[]{alpha(WHITE,158),alpha(WHITE,24),alpha(accent,42),alpha(WHITE,105)});
+    rim.setCornerRadius(dp(radius));
+    GradientDrawable inner = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        new int[]{Color.argb(36,255,255,255),alpha(WHITE,5),alpha(accent,19)});
+    inner.setCornerRadius(dp(radius-1));
+    LayerDrawable result = new LayerDrawable(new Drawable[]{rim,shape(color,radius-1,0),inner});
+    int edge = Math.max(1,dp(.65f));
+    for(int i=1;i<=2;i++) result.setLayerInset(i,edge,edge,edge,edge);
+    return result;
+  }
+
+  // Draw the moving lens below the tab labels. No screen captures or continuous animation.
+  final class GlassTabs extends LinearLayout {
+    final int from,to;
+    final Paint shine = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final RectF pill = new RectF();
+    float phase;
+    android.animation.ValueAnimator movement;
+    GlassTabs(int previous,int selected) {
+      super(Ui.this);
+      setOrientation(HORIZONTAL);
+      setGravity(Gravity.CENTER_VERTICAL);
+      from = previous < 0 ? selected : previous;
+      to = selected;
+      setWillNotDraw(false);
+      phase = 1;
+    }
+    @Override protected void onAttachedToWindow() {
+      super.onAttachedToWindow();
+      if (to<0 || from==to || !canAnimate()) return;
+      phase=0;
+      movement=android.animation.ValueAnimator.ofFloat(0,1);
+      movement.setInterpolator(ease);
+      movement.setDuration(320);
+      movement.addUpdateListener(a->{ phase=(float)a.getAnimatedValue(); invalidate(); });
+      movement.start();
+    }
+    @Override protected void onDetachedFromWindow() {
+      if(movement!=null) movement.cancel();
+      super.onDetachedFromWindow();
+    }
+    @Override protected void onSizeChanged(int w,int h,int ow,int oh) {
+      if(h>0) shine.setShader(new LinearGradient(0,0,0,h,
+          new int[]{alpha(WHITE,91),alpha(accent,48),alpha(accent,27),alpha(WHITE,66)},
+          new float[]{0,.24f,.76f,1},Shader.TileMode.CLAMP));
+    }
+    @Override protected void onDraw(Canvas canvas) {
+      super.onDraw(canvas);
+      if(to<0 || to>=getChildCount() || from<0 || from>=getChildCount())return;
+      View a=getChildAt(from), b=getChildAt(to);
+      float x=a.getLeft()+(b.getLeft()-a.getLeft())*phase;
+      float stretch=b.getWidth()*.10f*4*phase*(1-phase);
+      pill.set(Math.max(0,x-stretch),b.getTop(),Math.min(getWidth(),x+b.getWidth()+stretch),b.getBottom());
+      canvas.drawRoundRect(pill,pill.height()/2,pill.height()/2,shine);
+    }
+  }
+
+  // A tiny filtered colour field keeps the album's light and dark regions.
+  Drawable ambientCover(Bitmap art,int tint) {
+    if(bg==Color.BLACK || art==null || art.isRecycled())return new ColorDrawable(bg);
+    Bitmap sample=Bitmap.createScaledBitmap(art,6,6,true);
+    BitmapDrawable field=new BitmapDrawable(getResources(),sample);
+    field.setFilterBitmap(true);
+    field.setGravity(Gravity.FILL);
+    GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        new int[]{alpha(bg,156),alpha(bg,102),alpha(bg,202),bg});
+    GradientDrawable light=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        new int[]{alpha(tint,22),Color.TRANSPARENT,alpha(tint,12)});
+    return new LayerDrawable(new Drawable[]{field,shade,light});
+  }
+
   void round(View v, int r) {
     v.setBackground(glass(r, (panel & 0x00ffffff) | 0xb4000000));
     v.setClipToOutline(true);
@@ -446,7 +520,7 @@ abstract class Ui extends Activity {
     closeSheet();
     sheet = new Dialog(this, android.R.style.Theme_Material_Dialog_NoActionBar);
     ScrollView scroll = new ScrollView(this);
-    scroll.setBackground(shape(panel, 25, 0x25ffffff));
+    scroll.setBackground(liquid(28,alpha(panel,248)));
     scroll.setVerticalScrollBarEnabled(false);
     LinearLayout l = col();
     pad(l, 20, 16);

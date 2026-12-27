@@ -3,6 +3,27 @@ use super::{Engine, Track};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+// Only consider the first two visible cards. Never resolve audio for local files.
+fn warm_cards(recent: &[Value]) -> Vec<&Value> {
+    let mut seen = HashSet::new();
+    recent.iter().take(2).filter(|row| {
+        let id = row["id"].as_str().unwrap_or_default();
+        super::online::is(id) && row["offline"] != true && seen.insert(id)
+    }).collect()
+}
+
+#[test]
+fn only_visible_streams_are_warmed() {
+    let a = json!({"id":"ytm:https://www.youtube.com/watch?v=one"});
+    let b = json!({"id":"ytm:https://www.youtube.com/watch?v=two"});
+    let local = json!({"id":"content://music/1"});
+    let saved = json!({"id":a["id"], "offline":true});
+    assert!(warm_cards(&[local.clone(), saved, a.clone()]).is_empty());
+    assert_eq!(warm_cards(&[local,a.clone(),b.clone()]), vec![&a]);
+    assert_eq!(warm_cards(&[a.clone(),a.clone()]), vec![&a]);
+    assert_eq!(warm_cards(&[a.clone(),b.clone()]), vec![&a,&b]);
+}
+
 impl Engine {
     pub(super) fn daily(&self, day: i64) -> Vec<String> {
         let mut seen = HashSet::new();
@@ -58,7 +79,7 @@ impl Engine {
                 }
             }
         }
-        json!({"greeting":greeting,"mix":count,"recent":recent,"albums":albums,
+        json!({"greeting":greeting,"mix":count,"recent":recent,"warm":warm_cards(&recent),"albums":albums,
          "shortcuts":[["fav","Favorit",self.saved.favorites.len()],["downloads","Unduhan",self.saved.downloads.len()],["playlists","Playlist",self.saved.lists.len()],["all","Di HP",self.library.len()]],
          "moods":[["Senja","acoustic guitar music"],["Fokus","lofi piano"],["Energi","electronic dance music"],["Hujan","rain piano"]],
          "genre":["Jazz","Gamelan","Piano","Synthwave","Reggae","Ambient","Rock","Hip hop"]})
