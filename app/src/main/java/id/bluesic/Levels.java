@@ -22,11 +22,14 @@ final class Levels {
       band.setAttackTime(9f);
       band.setReleaseTime(260f);
       band.setKneeWidth(6f);
-      band.setPostGain(5f);
+      band.setPostGain(3f);
+      DynamicsProcessing.Limiter limiter =
+          new DynamicsProcessing.Limiter(true, true, 0, 3f, 125f, 12f, -2f, 0f);
       mbc.setBand(0, band);
       DynamicsProcessing.Config config =
           new DynamicsProcessing.Config.Builder(0, 2, false, 0, true, 1, false, 0, true)
               .setMbcAllChannelsTo(mbc)
+              .setLimiterAllChannelsTo(limiter)
               .build();
       DynamicsProcessing fx = new DynamicsProcessing(0, session, config);
       try {

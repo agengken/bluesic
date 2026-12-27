@@ -16,6 +16,20 @@ final class GlassLens extends Drawable {
   private final Path clip = new Path();
   private Bitmap snapshot;
   private Canvas buffer;
+  private boolean scrolling;
+  private final Runnable settled = () -> {
+    scrolling = false;
+    invalidateSelf();
+  };
+
+  void onScroll() {
+    if (!scrolling) {
+      scrolling = true;
+      invalidateSelf();
+    }
+    target.removeCallbacks(settled);
+    target.postDelayed(settled,100);
+  }
 
   GlassLens(View source, View target, Drawable tint, float radius) {
     this.source = source;
@@ -47,7 +61,7 @@ final class GlassLens extends Drawable {
   }
 
   @Override public void draw(Canvas canvas) {
-    if (snapshot != null && source.isLaidOut()) {
+    if (!scrolling && snapshot != null && source.isLaidOut()) {
       source.getLocationInWindow(a);
       target.getLocationInWindow(b);
       snapshot.eraseColor(Color.TRANSPARENT);

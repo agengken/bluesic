@@ -101,10 +101,11 @@ final class ListeningViews {
     }
     @Override protected void onDraw(Canvas c) {
       PlayerService service=owner.service;
-      boolean animate = owner.canAnimate() && service!=null && service.playing && hasWindowFocus();
-      float time=owner.canAnimate() ? (position+(animate?android.os.SystemClock.uptimeMillis()-anchor:0))*.001f : 0;
+      boolean animate = owner.active && owner.canAnimate() && !owner.saver && service!=null
+          && service.playing && !service.buffering && hasWindowFocus();
+      float time=owner.canAnimate() ? (position+(animate?(android.os.SystemClock.uptimeMillis()-anchor)*service.speed:0))*.001f : 0;
       float x=getWidth()*.5f,y=stage.getY()+stage.getHeight()*.5f,r=stage.getWidth()*.74f;
-      c.drawColor(0xff050b19);
+      c.drawColor(owner.bg == Color.BLACK ? Color.BLACK : 0xff050b19);
       ink.setStyle(Paint.Style.FILL);
       if (halo==null || oldX!=x || oldY!=y || oldRadius!=r) {
         oldX=x; oldY=y; oldRadius=r;
@@ -112,7 +113,7 @@ final class ListeningViews {
       }
       ink.setAlpha(255);
       ink.setShader(halo);
-      c.drawCircle(x,y,r*1.7f,ink);
+      if (owner.bg != Color.BLACK) c.drawCircle(x,y,r*1.7f,ink);
       ink.setShader(null);
       ink.setStrokeCap(Paint.Cap.ROUND);
       ink.setStrokeWidth(owner.dp(2));
@@ -124,7 +125,7 @@ final class ListeningViews {
         ink.setAlpha(105+(int)(125*h/.28f));
         c.drawLine(x+dx*r*.76f,y+dy*r*.76f,x+dx*r*(.78f+h),y+dy*r*(.78f+h),ink);
       }
-      if (animate) postInvalidateDelayed(33);
+      if (animate) postInvalidateOnAnimation();
     }
   }
 }

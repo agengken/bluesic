@@ -121,13 +121,7 @@ final class YouTube {
   static final java.util.concurrent.ExecutorService THUMBS =
       java.util.concurrent.Executors.newFixedThreadPool(4);
 
-  private static final android.util.LruCache<String, android.graphics.Bitmap> PICTURES =
-      new android.util.LruCache<String, android.graphics.Bitmap>(16 * 1024 * 1024) {
-        @Override
-        protected int sizeOf(String key, android.graphics.Bitmap b) {
-          return b.getByteCount();
-        }
-      };
+  static final ArtworkCache PICTURES = new ArtworkCache(16);
 
   /** Sampul besar untuk pemutar. */
   static android.graphics.Bitmap picture(String url) {
@@ -149,6 +143,8 @@ final class YouTube {
       c.setReadTimeout(8000);
       try (InputStream in = c.getInputStream()) {
         b = android.graphics.BitmapFactory.decodeStream(in);
+      } finally {
+        c.disconnect();
       }
     } catch (Exception e) {
       return null;

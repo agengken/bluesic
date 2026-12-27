@@ -16,7 +16,7 @@ pub(crate) fn decorate(v: &mut Value, t: &Track) {
     }
 }
 
-fn video(id: &str) -> &str {
+pub(super) fn video(id: &str) -> &str {
     id.split_once("v=")
         .map_or(id, |(_, v)| v.split('&').next().unwrap_or(v))
 }

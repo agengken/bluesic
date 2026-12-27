@@ -9,6 +9,21 @@ final class PlaybackPolicy {
     return (int) ((long) Math.min(value, range) * target / range);
   }
 
+  static int retryDelay(int attempt) {
+    if (attempt < 0 || attempt >= 5) return -1;
+    return Math.min(15000, 1000 << attempt);
+  }
+
+  static boolean resumeOnLaunch(boolean wasPlaying, long age, int position,
+      boolean neededHeadphones, boolean connected) {
+    return wasPlaying && age >= 0 && age < 12 * 3600000L && position > 0
+        && (!neededHeadphones || connected);
+  }
+
+  static boolean lowData(boolean saver, int quality, boolean metered) {
+    return saver || quality == 1 || (quality == 0 && metered);
+  }
+
   static float sleepGain(long deadline, long now) {
     if (deadline <= 0) return 1f;
     return Math.max(0f, Math.min(1f, (deadline-now)/30000f));

@@ -29,9 +29,9 @@ abstract class Ui extends Activity {
   float density;
   final Map<String, Bitmap> images = new HashMap<>();
   Dialog sheet;
-  boolean animations;
+  boolean animations, saver;
   private final android.view.animation.Interpolator ease =
-      new android.view.animation.PathInterpolator(.2f, .75f, .25f, 1f);
+      new android.view.animation.PathInterpolator(.2f, .86f, .22f, 1f);
 
   boolean canAnimate() {
     return animations && android.animation.ValueAnimator.areAnimatorsEnabled();
@@ -40,11 +40,12 @@ abstract class Ui extends Activity {
   void enter(View v, int x, int y, float scale, int millis) {
     if (!canAnimate()) return;
     v.animate().cancel();
+    if (saver) { x /= 2; y /= 2; millis = Math.min(millis, 175); }
     v.setTranslationX(dp(x));
     v.setTranslationY(dp(y));
     v.setScaleX(scale);
     v.setScaleY(scale);
-    v.setAlpha(.55f);
+    v.setAlpha(v instanceof ViewGroup ? 1f : .78f);
     v.animate().translationX(0f).translationY(0f).alpha(1f).scaleX(1f).scaleY(1f)
         .setInterpolator(ease).setDuration(millis).start();
   }
@@ -61,8 +62,8 @@ abstract class Ui extends Activity {
   void pressFeedback(View v) {
     if (!canAnimate()) return;
     android.animation.StateListAnimator states = new android.animation.StateListAnimator();
-    states.addState(new int[]{android.R.attr.state_pressed}, scaleTo(.93f, 90));
-    states.addState(new int[0], scaleTo(1f, 170));
+    states.addState(new int[]{android.R.attr.state_pressed}, scaleTo(.945f, 85));
+    states.addState(new int[0], scaleTo(1f, 210));
     v.setStateListAnimator(states);
   }
 
@@ -95,7 +96,7 @@ abstract class Ui extends Activity {
   void colors() {
     int theme = Core.state().optInt("theme");
     bg = new int[] {0xff090f1c, 0xff140f21, 0xff000000, 0xff191014, 0xff071513}[theme];
-    glow = new int[] {0xff1b375a, 0xff42285a, 0xff101319, 0xff633143, 0xff145047}[theme];
+    glow = new int[] {0xff1b375a, 0xff42285a, 0xff000000, 0xff633143, 0xff145047}[theme];
     panel = new int[] {0xff152238, 0xff271c39, 0xff13151b, 0xff341e25, 0xff12302d}[theme];
     accent = new int[] {0xff82d9ff, 0xffdfacff, 0xffa4ebda, 0xffffafbf, 0xff73f1cb}[theme];
     getWindow().setStatusBarColor(bg);
@@ -267,6 +268,7 @@ abstract class Ui extends Activity {
     }
     add(l, one(label, 13, c, 8), WRAP, WRAP);
     tap(l, f);
+    pressFeedback(l);
     l.setMinimumHeight(dp(41));
     return l;
   }
@@ -341,7 +343,7 @@ abstract class Ui extends Activity {
       String url = s.optString("cover");
       YouTube.THUMBS.execute(() -> {
         Bitmap image = YouTube.thumb(url);
-        if(image!=null)main.post(()->{ if(!isDestroyed())v.setImageBitmap(image); });
+        if(image!=null)main.post(()->{ if(!isDestroyed() && v.getTag()==null)v.setImageBitmap(image); });
       });
     } else if (!MediaFiles.noCover.contains(id)) {
       Context app = getApplicationContext();
@@ -352,7 +354,7 @@ abstract class Ui extends Activity {
             if (b != null)
               main.post(
                   () -> {
-                    if (!isDestroyed()) v.setImageBitmap(b);
+                    if (!isDestroyed() && v.getTag()==null) v.setImageBitmap(b);
                   });
           });
     }

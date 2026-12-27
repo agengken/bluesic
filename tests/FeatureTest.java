@@ -6,6 +6,21 @@ import java.util.concurrent.*;
 
 public class FeatureTest {
   public static void main(String[] args) throws Exception {
+    if (!PlaybackPolicy.resumeOnLaunch(true,6000,40000,false,false)
+        || !PlaybackPolicy.resumeOnLaunch(true,6000,40000,true,true)
+        || PlaybackPolicy.resumeOnLaunch(true,6000,40000,true,false)
+        || PlaybackPolicy.resumeOnLaunch(false,6000,40000,false,false)
+        || PlaybackPolicy.resumeOnLaunch(true,43200000,40000,false,false)
+        || PlaybackPolicy.resumeOnLaunch(true,-1,40000,false,false)
+        || PlaybackPolicy.resumeOnLaunch(true,6000,0,false,false))
+      throw new AssertionError("Interrupted playback versus deliberate pause");
+    int[] backoff = {1000,2000,4000,8000,15000,-1};
+    for (int i=0;i<backoff.length;i++)
+      if (PlaybackPolicy.retryDelay(i)!=backoff[i]) throw new AssertionError("Reconnect delay");
+    if (!PlaybackPolicy.lowData(true,2,false) || !PlaybackPolicy.lowData(false,0,true)
+        || !PlaybackPolicy.lowData(false,1,false) || PlaybackPolicy.lowData(false,2,true))
+      throw new AssertionError("Streaming data policy");
+    System.out.println("Resume guard, reconnect limits and data saver OK");
     if (PlaybackPolicy.scalePosition(116000,400000,10000) != 2900
         || PlaybackPolicy.scalePosition(2900,10000,400000) != 116000
         || PlaybackPolicy.scalePosition(9000,10000,7200000) != 6480000

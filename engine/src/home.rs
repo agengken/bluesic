@@ -12,7 +12,7 @@ impl Engine {
             .chain(&self.saved.downloads)
             .chain(&self.saved.streams)
             .chain(&self.saved.favorites)
-            .filter(|id| seen.insert(*id) && self.tracks.get(*id).is_some_and(Track::playable))
+            .filter(|id| !self.hidden(id) && seen.insert(*id) && self.tracks.get(*id).is_some_and(Track::playable))
             .cloned()
             .collect();
         ids.sort_by_cached_key(|id| {
@@ -51,7 +51,7 @@ impl Engine {
         let mut albums = vec![];
         let mut used = HashSet::new();
         for t in self.library.iter().filter_map(|k| self.tracks.get(k)) {
-            if !t.album.is_empty() && used.insert(&t.album) {
+            if !self.hidden(&t.id) && !t.album.is_empty() && used.insert(&t.album) {
                 albums.push(self.song(&t.id));
                 if albums.len() == 8 {
                     break;
